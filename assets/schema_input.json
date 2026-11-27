@@ -1,0 +1,38 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/nfellaby/reference-removal/main/assets/schema_input.json",
+    "title": "nfellaby/reference-removal samplesheet",
+    "description": "One row per sample. Leave fastq_2 empty for single-end (all long-read samples are single-end).",
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "sample": {
+                "type": "string",
+                "pattern": "^\\S+$",
+                "errorMessage": "Sample name must be provided and cannot contain spaces"
+            },
+            "platform": {
+                "type": "string",
+                "enum": ["illumina", "ont", "pacbio"],
+                "errorMessage": "platform must be one of: illumina, ont, pacbio"
+            },
+            "fastq_1": {
+                "type": "string",
+                "format": "file-path",
+                "exists": true,
+                "pattern": "^\\S+\\.f(ast)?q\\.gz$",
+                "errorMessage": "fastq_1 must exist, have no spaces and end in .fq.gz or .fastq.gz"
+            },
+            "fastq_2": {
+                "type": "string",
+                "format": "file-path",
+                "exists": true,
+                "pattern": "^\\S+\\.f(ast)?q\\.gz$",
+                "errorMessage": "fastq_2, if given, must exist, have no spaces and end in .fq.gz or .fastq.gz"
+            }
+        },
+        "required": ["sample", "platform", "fastq_1"]
+    },
+    "uniqueEntries": ["sample"]
+}
