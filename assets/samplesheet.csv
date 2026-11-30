@@ -1,0 +1,4 @@
+sample,platform,fastq_1,fastq_2
+stool_01,illumina,/data/run1/stool_01_R1.fastq.gz,/data/run1/stool_01_R2.fastq.gz
+swab_02,illumina,/data/run1/swab_02.fastq.gz,
+csf_03,ont,/data/run2/csf_03.fastq.gz,

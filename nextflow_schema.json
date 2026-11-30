@@ -1,0 +1,246 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/nfellaby/reference-removal/main/nextflow_schema.json",
+    "title": "nfellaby/reference-removal pipeline parameters",
+    "description": "QC, Deacon depletion, alignment-based removal and optional Kraken2 screening of reference reads in metagenomic FASTQ.",
+    "type": "object",
+    "$defs": {
+        "input_output_options": {
+            "title": "Input/output options",
+            "type": "object",
+            "properties": {
+                "input": {
+                    "type": "string",
+                    "description": "Samplesheet CSV: sample,platform,fastq_1,fastq_2",
+                    "format": "file-path",
+                    "exists": true,
+                    "schema": "assets/schema_input.json",
+                    "mimetype": "text/csv",
+                    "pattern": "^\\S+\\.csv$"
+                },
+                "outdir": {
+                    "type": "string",
+                    "description": "Output directory",
+                    "format": "directory-path"
+                },
+                "publish_dir_mode": {
+                    "type": "string",
+                    "description": "publishDir mode",
+                    "default": "copy",
+                    "enum": [
+                        "symlink",
+                        "rellink",
+                        "link",
+                        "copy",
+                        "copyNoFollow",
+                        "move"
+                    ]
+                }
+            },
+            "required": [
+                "input",
+                "outdir"
+            ]
+        },
+        "reference_options": {
+            "title": "Reference options",
+            "type": "object",
+            "properties": {
+                "reference": {
+                    "type": "string",
+                    "description": "Reference FASTA(s): a path, comma-separated list, or glob. Multiple FASTAs are concatenated."
+                },
+                "reference_name": {
+                    "type": "string",
+                    "description": "Name used for the combined reference and its indexes",
+                    "default": "reference"
+                },
+                "deacon_index": {
+                    "type": "string",
+                    "description": "Prebuilt Deacon index (.idx); skips index build",
+                    "format": "file-path",
+                    "exists": true
+                },
+                "minimap2_index": {
+                    "type": "string",
+                    "description": "Prebuilt minimap2 index (.mmi); only valid when every sample uses the preset it was built with",
+                    "format": "file-path",
+                    "exists": true
+                }
+            }
+        },
+        "qc_options": {
+            "title": "Step 1: QC (fastp, matches mSCAPE/Scylla)",
+            "type": "object",
+            "properties": {
+                "skip_qc": {
+                    "type": "boolean",
+                    "description": "Skip QC filtering",
+                    "default": false
+                },
+                "adapter_fasta": {
+                    "type": "string",
+                    "description": "Custom adapter FASTA for fastp (Illumina only)",
+                    "format": "file-path",
+                    "exists": true
+                },
+                "save_qc_failed_reads": {
+                    "type": "boolean",
+                    "description": "Save reads failing fastp filters",
+                    "default": false
+                },
+                "fastp_short_args": {
+                    "type": "string",
+                    "description": "fastp arguments for Illumina reads (Scylla default)",
+                    "default": "--low_complexity_filter"
+                },
+                "fastp_long_args": {
+                    "type": "string",
+                    "description": "fastp arguments for ONT/PacBio reads (Scylla default)",
+                    "default": "--disable_adapter_trimming --low_complexity_filter --qualified_quality_phred 10"
+                }
+            }
+        },
+        "deacon_options": {
+            "title": "Step 2: Deacon",
+            "type": "object",
+            "properties": {
+                "deacon_kmer": {
+                    "type": "integer",
+                    "description": "Deacon index k-mer length",
+                    "default": 31
+                },
+                "deacon_window": {
+                    "type": "integer",
+                    "description": "Deacon index minimizer window",
+                    "default": 15
+                },
+                "deacon_abs_threshold": {
+                    "type": "integer",
+                    "description": "Minimum minimizer hits to call a read reference",
+                    "default": 2
+                },
+                "deacon_rel_threshold": {
+                    "type": "number",
+                    "description": "Minimum fraction of minimizers hit to call a read reference",
+                    "default": 0.01
+                }
+            }
+        },
+        "alignment_options": {
+            "title": "Step 3: alignment-based removal (minimap2)",
+            "type": "object",
+            "properties": {
+                "skip_alignment": {
+                    "type": "boolean",
+                    "description": "Skip alignment-based removal (Deacon only)",
+                    "default": false
+                },
+                "pacbio_preset": {
+                    "type": "string",
+                    "description": "minimap2 preset for PacBio reads",
+                    "default": "map-hifi",
+                    "enum": [
+                        "map-hifi",
+                        "map-pb"
+                    ]
+                },
+                "save_removed_reads": {
+                    "type": "boolean",
+                    "description": "Save reads removed by Deacon and by alignment",
+                    "default": false
+                },
+                "minimap2_args": {
+                    "type": "string",
+                    "description": "Extra minimap2 arguments (all platforms; preset is set from the platform column)"
+                }
+            }
+        },
+        "kraken2_options": {
+            "title": "Step 4: Kraken2 screen (optional)",
+            "type": "object",
+            "properties": {
+                "run_kraken2": {
+                    "type": "boolean",
+                    "description": "Run Kraken2 on the final cleaned reads",
+                    "default": false
+                },
+                "kraken2_db": {
+                    "type": "string",
+                    "description": "Kraken2 database (e.g. PlusPF) directory or .tar.gz",
+                    "format": "path",
+                    "exists": true
+                },
+                "kraken2_confidence": {
+                    "type": "number",
+                    "description": "Kraken2 --confidence",
+                    "default": 0.0,
+                    "minimum": 0,
+                    "maximum": 1
+                },
+                "reference_taxids": {
+                    "type": [
+                        "string",
+                        "integer"
+                    ],
+                    "description": "NCBI taxids of the reference organism(s), space/comma separated; children included"
+                },
+                "residual_reference_threshold": {
+                    "type": "number",
+                    "description": "Flag a sample if the reference fraction of Kraken2 fragments exceeds this",
+                    "default": 0.0
+                }
+            }
+        },
+        "generic_options": {
+            "title": "Generic options",
+            "type": "object",
+            "properties": {
+                "skip_multiqc": {
+                    "type": "boolean",
+                    "description": "Skip MultiQC",
+                    "default": false
+                },
+                "help": {
+                    "type": "boolean",
+                    "description": "Show help",
+                    "hidden": true
+                },
+                "validate_params": {
+                    "type": "boolean",
+                    "description": "Validate parameters against the schema",
+                    "default": true,
+                    "hidden": true
+                },
+                "trace_report_suffix": {
+                    "type": "string",
+                    "description": "Suffix for pipeline_info files",
+                    "hidden": true
+                }
+            }
+        }
+    },
+    "allOf": [
+        {
+            "$ref": "#/$defs/input_output_options"
+        },
+        {
+            "$ref": "#/$defs/reference_options"
+        },
+        {
+            "$ref": "#/$defs/qc_options"
+        },
+        {
+            "$ref": "#/$defs/deacon_options"
+        },
+        {
+            "$ref": "#/$defs/alignment_options"
+        },
+        {
+            "$ref": "#/$defs/kraken2_options"
+        },
+        {
+            "$ref": "#/$defs/generic_options"
+        }
+    ]
+}
