@@ -30,5 +30,29 @@ modules=(
   wgsim                                            # validation: Illumina read simulation
   untar find/concatenate seqkit/stats multiqc      # utilities
 )
-for m in "${modules[@]}"; do nf-core modules install "$m"; done
-nf-core subworkflows install utils_nfschema_plugin
+subworkflows=( utils_nfschema_plugin )
+
+# Safe to re-run: components already present are skipped (or updated with --update),
+# so only new ones (e.g. after a pipeline change adds a module) are installed.
+#   bash install_nfcore_components.sh            install missing components only
+#   bash install_nfcore_components.sh --update   also update installed ones to the latest version
+update=false
+[ "${1:-}" = "--update" ] && update=true
+
+install_or_skip() {   # $1 = modules | subworkflows, $2 = component name
+    local kind=$1 name=$2
+    if [ -f "${kind}/nf-core/${name}/main.nf" ]; then
+        if $update; then
+            echo "Updating ${kind%s} ${name}"
+            nf-core "$kind" update "$name"
+        else
+            echo "Skipping ${kind%s} ${name} (already installed)"
+        fi
+    else
+        echo "Installing ${kind%s} ${name}"
+        nf-core "$kind" install "$name"
+    fi
+}
+
+for m in "${modules[@]}";      do install_or_skip modules      "$m"; done
+for w in "${subworkflows[@]}"; do install_or_skip subworkflows "$w"; done
