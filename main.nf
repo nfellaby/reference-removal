@@ -7,8 +7,10 @@
     Remove reads derived from one or more reference sequences (spike-ins, internal
     controls, host) from metagenomic FASTQ data:
 
-        QC  ->  Deacon (k-mer/minimizer depletion)  ->  alignment-based removal
-            ->  [optional] Kraken2 screen of what is left
+        QC  ->  any of: Deacon (minimizers), minimap2 (alignment), DIAMOND (blastx),
+                Kraken2 (reads assigned to --reference_taxids)
+
+    --tools picks the steps, e.g. --tools deacon,minimap2,diamond,kraken2
 
     Github : https://github.com/nfellaby/reference-removal
 ----------------------------------------------------------------------------------------
@@ -28,10 +30,13 @@ workflow {
     )
 
     //
-    // Run the pipeline
+    // Run the pipeline with the steps chosen in --tools
     //
+    def tools = params.tools.toString().tokenize(',').collect { t -> t.trim().toLowerCase() }.unique()
+
     REFERENCE_REMOVAL (
-        PIPELINE_INITIALISATION.out.samplesheet
+        PIPELINE_INITIALISATION.out.samplesheet,
+        tools
     )
 }
 

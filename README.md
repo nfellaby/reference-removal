@@ -2,11 +2,14 @@
 
 A Nextflow (DSL2) pipeline that removes reads derived from one or more **reference sequences** (spike-ins, internal controls, host) from metagenomic FASTQ data, and reports how much was removed and whether any reference signal is left.
 
+You choose which steps run with `--tools`: any of `deacon`, `minimap2`, `diamond` and `kraken2` (default `deacon,minimap2`).
+
 > **Status: in development on `refactor/nf-core`.** This is the nf-core-based redesign of v2. The code passes `nextflow lint` and `-stub-run` tests, but it has **not yet been run on real data**. See [Status and known gaps](#status-and-known-gaps).
 
 ## Contents
 
 - [Overview](#overview)
+- [Choosing steps with --tools](#choosing-steps-with---tools)
 - [Pipeline steps](#pipeline-steps)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -27,45 +30,70 @@ A Nextflow (DSL2) pipeline that removes reads derived from one or more **referen
 ## Overview
 
 ```
-samplesheet ──> 1. QC ──────────> 2. Deacon ─────────> 3. Alignment ──────────> clean reads ──> 4. Kraken2 (optional)
-                fastp             minimizer depletion   minimap2 + samtools                      PlusPF + KrakenTools
-                (Scylla settings) vs reference index    keep unmapped reads                      flag residual reference
-                                        ▲                      ▲
-                     reference FASTA(s) ┴── combined once ─────┘
+samplesheet ─> QC ──────> [deacon] ──────────> [minimap2] ─────────> [diamond] ─────────> [kraken2] ──────────> clean reads
+               fastp      minimizer depletion   minimap2 + samtools   blastx vs reference   PlusPF + KrakenTools
+               (Scylla)   vs reference index    keep unmapped reads   proteins, drop hits   drop reads assigned to
+                                ▲                      ▲                    ▲                --reference_taxids
+             reference FASTA(s) ┴── combined once ─────┘   --diamond_db or --diamond_proteins
 
-every sample ──> seqkit stats (raw + clean) + Deacon JSON + Kraken2 report ──> summary/removal_summary.tsv, MultiQC
+every sample ──> seqkit stats after every stage + Kraken2 report ──> summary/removal_summary.tsv, MultiQC
 ```
 
-The two removal stages are complementary:
+Steps in `[brackets]` run only when named in `--tools`. The removal steps are complementary:
 
 - **Deacon** matches minimizers, so it is fast and removes near-identical reference reads, but can miss divergent ones.
-- **Alignment** (minimap2) catches reference reads that share too few minimizers for Deacon to call them.
+- **minimap2** aligns at nucleotide level and catches reference reads that share too few minimizers for Deacon to call them.
+- **DIAMOND** searches the reads, translated in all six frames, against the reference's **proteins**. It catches reads too divergent at nucleotide level for either step above, such as other strains of a virus.
 
-The optional **Kraken2** step is an independent check on the final reads: any read still classified as one of the reference taxa (`--reference_taxids`) is pulled out and counted, so residual reference signal is flagged per sample.
+- **Kraken2** classifies reads against a broad database (normally PlusPF) and removes any read assigned to the reference taxa (`--reference_taxids`, children included). It runs last, so its report also shows how many reference reads the earlier steps missed, and the summary table flags samples where that is high.
 
 Each sample is routed by the `platform` column of the samplesheet, so single-end Illumina and long reads are handled correctly in the same run.
+
+## Choosing steps with --tools
+
+`--tools` takes a comma-separated list of removal steps, in lower case:
+
+| `--tools` value | What runs | Needs |
+|---|---|---|
+| `deacon,minimap2` (default) | QC, Deacon, minimap2 | `--reference` (or `--deacon_index` and `--minimap2_index`) |
+| `deacon` | QC, Deacon | `--reference` or `--deacon_index` |
+| `minimap2` | QC, minimap2 | `--reference` or `--minimap2_index` |
+| `diamond` | QC, DIAMOND | `--diamond_db` or `--diamond_proteins` |
+| `kraken2` | QC, Kraken2 | `--kraken2_db` and `--reference_taxids` |
+| `deacon,minimap2,diamond,kraken2` | everything | all of the above |
+
+Rules:
+
+- Steps always run in the order **deacon → minimap2 → diamond → kraken2**, whatever order you list them in. The steps that match the reference's own sequence come first, cheapest first. Kraken2 is the final catch, and its report shows what the others missed.
+- QC always runs, unless `--skip_qc` is set.
+- Only the indexes for the chosen steps are built, so `--tools diamond` needs no nucleotide `--reference`.
+- The final reads go to `clean_reads/<sample>/`, from whichever removal step ran last.
+- An unknown name, or a list with no steps, stops the run before anything starts.
 
 ## Pipeline steps
 
 | # | Step | Tool (nf-core module) | Illumina (SE or PE) | ONT / PacBio |
 |---|---|---|---|---|
-| 0 | Reference prep | `find/concatenate`, `deacon/index` | Concatenate all reference FASTAs into one; build a Deacon index once | same |
-| 0 | Raw read counts | `seqkit/stats` | per sample | per sample |
+| 0 | Reference prep | `find/concatenate`, `deacon/index`, `diamond/makedb` | Concatenate all reference FASTAs into one; build a Deacon index and a DIAMOND database once, only for the chosen steps | same |
 | 1 | QC | `fastp` | fastp defaults + `--low_complexity_filter` | `--disable_adapter_trimming --low_complexity_filter --qualified_quality_phred 10` |
-| 2 | Deacon depletion | `deacon/filter` | deplete mode, `--abs-threshold 2 --rel-threshold 0.01` | same |
-| 2b | Deacon removed reads (optional) | local `DEACON_SEARCH` | search mode, keeps what Deacon removed | same |
-| 3 | Alignment | `minimap2/align` | `-x sr`, mates aligned as pairs | `-x map-ont` (ONT) or `-x map-hifi` (PacBio) |
-| 3 | Keep unmapped | `samtools/fastq` | `-f 12 -F 2304`: only pairs where **both** mates are unmapped | `-f 4 -F 2304` |
-| 3b | Aligned removed reads (optional) | `samtools/fastq` | `-G 12 -F 2304` | `-F 2308` |
-| 0 | Clean read counts | `seqkit/stats` | per sample | per sample |
-| 4 | Kraken2 screen (optional) | `kraken2/kraken2`, `krakentools/extractkrakenreads`, `untar` | PlusPF; extract reads assigned to `--reference_taxids` (children included) | same |
+| `deacon` | Deacon depletion | `deacon/filter` | deplete mode, `--abs-threshold 2 --rel-threshold 0.01` | same |
+| `deacon` | Deacon removed reads (optional) | local `DEACON_SEARCH` | search mode, keeps what Deacon removed | same |
+| `minimap2` | Alignment | `minimap2/align` | `-x sr`, mates aligned as pairs | `-x map-ont` (ONT) or `-x map-hifi` (PacBio) |
+| `minimap2` | Keep unmapped | `samtools/fastq` | `-f 12 -F 2304`: only pairs where **both** mates are unmapped | `-f 4 -F 2304` |
+| `minimap2` | Aligned removed reads (optional) | `samtools/fastq` | `-G 12 -F 2304` | `-F 2308` |
+| `diamond` | Build the query | `find/concatenate` | R1 and R2 concatenated into one query file | reads used as they are |
+| `diamond` | Translated search | `diamond/blastx` | `--evalue 1e-5 --max-target-seqs 1` | adds `--frameshift 15 --range-culling` |
+| `diamond` | Drop reads with a hit | local `DIAMOND_REMOVE` (seqkit) | a pair is dropped if either mate has a hit | any read with a hit |
+| `kraken2` | Classify, then drop reads | `kraken2/kraken2`, `krakentools/extractkrakenreads`, `untar` | PlusPF; KrakenTools `--exclude` keeps every read not assigned to `--reference_taxids` (children included, unclassified reads kept); a pair is classified as one fragment, so mates stay together | same |
+| – | Read counts | `seqkit/stats` | after every stage: raw, QC and each removal step that ran | same |
 | – | Summary | local `READ_ACCOUNTING` | one TSV row per sample, combined into `removal_summary.tsv` | same |
 | – | Report | `multiqc` | fastp and Kraken2 results | same |
 
 Notes on the choices:
 
 - **QC matches mSCAPE/Scylla.** The fastp arguments are taken from [artic-network/scylla](https://github.com/artic-network/scylla) `modules/preprocess.nf` (commit `45741e1`). Both argument strings are parameters, so they can be changed per run.
-- **Paired-end rule.** A pair is removed if *either* mate is assigned to the reference, both in Deacon (its default) and in the alignment step.
+- **Paired-end rule.** A pair is removed if *either* mate is assigned to the reference, in every removal step: Deacon (its default), minimap2 and DIAMOND. Kraken2 classifies the pair as one fragment, so both mates go together there too.
+- **DIAMOND needs proteins.** It does not use `--reference`. Give a prebuilt `--diamond_db` (`.dmnd`), or a protein FASTA of the reference with `--diamond_proteins` and the pipeline builds the database. A read with any hit passing `--diamond_args` is removed. Read IDs are matched with any `/1` or `/2` suffix dropped, so both mates go together.
 - **One aligner.** minimap2 is used for every platform; the preset is chosen from `platform`. Its BAM output is name-sorted (`samtools sort -n`) so `samtools fastq` keeps mates together.
 - **Secondary and supplementary alignments** are never written to FASTQ (`-F 2304`).
 
@@ -75,7 +103,8 @@ Notes on the choices:
 - The [nf-schema](https://github.com/nextflow-io/nf-schema) plugin **3.0.0** (downloaded automatically by Nextflow on first run).
 - One of Docker, Singularity/Apptainer, or Conda/Mamba. Every process pins its own container or Conda environment.
 - [nf-core/tools](https://nf-co.re/docs/nf-core-tools) 3.3 or later, only to install the nf-core modules (see [Installation](#installation)).
-- For step 4: a Kraken2 database, normally [PlusPF](https://benlangmead.github.io/aws-indexes/k2) (directory or `.tar.gz`). PlusPF is roughly 77 GB and Kraken2 loads it into memory. `KRAKEN2_KRAKEN2` requests 48 GB by default (`conf/base.config`), so raise it for the full PlusPF or add `--memory-mapping` via `ext.args`.
+- For `diamond`: the reference organism's proteins, as a DIAMOND database or a protein FASTA.
+- For `kraken2`: a Kraken2 database, normally [PlusPF](https://benlangmead.github.io/aws-indexes/k2) (directory or `.tar.gz`). PlusPF is roughly 77 GB and Kraken2 loads it into memory. `KRAKEN2_KRAKEN2` requests 48 GB by default (`conf/base.config`), so raise it for the full PlusPF or add `--memory-mapping` via `ext.args`.
 
 Default resources come from `conf/base.config`, capped at 4 CPUs, 10 GB and 240 h by `process.resourceLimits`. Raise the caps for real data (see [Profiles and configuration](#profiles-and-configuration)).
 
@@ -96,6 +125,7 @@ The script installs these into `modules/nf-core/` and `subworkflows/nf-core/`:
 
 ```
 modules:      fastp  deacon/index  deacon/filter  minimap2/align  samtools/fastq
+              diamond/makedb  diamond/blastx
               kraken2/kraken2  krakentools/extractkrakenreads
               untar  find/concatenate  seqkit/stats  multiqc
 subworkflow:  utils_nfschema_plugin
@@ -112,13 +142,14 @@ nextflow run main.nf -profile docker \
     --outdir     results
 ```
 
-With the optional Kraken2 screen:
+That runs the default steps, `deacon,minimap2`. All four steps:
 
 ```bash
 nextflow run main.nf -profile docker \
     --input            samplesheet.csv \
+    --tools            deacon,minimap2,diamond,kraken2 \
     --reference        'refs/*.fasta' \
-    --run_kraken2 \
+    --diamond_proteins refs/proteins.faa \
     --kraken2_db       /db/k2_pluspf.tar.gz \
     --reference_taxids '12242 10710' \
     --outdir           results
@@ -154,6 +185,8 @@ Rules the pipeline enforces:
 
 ## Input: reference(s)
 
+> **Removing human reads?** [docs/human_removal.md](docs/human_removal.md) lists the reference data for each step (the Deacon `panhuman-1` index, the CHM13 genome, the UniProt human proteome, the Kraken2 PlusPF database and taxid 9606), with download commands, resource settings and a full example command.
+
 `--reference` takes:
 
 - one FASTA: `--reference tmv.fasta`
@@ -167,7 +200,9 @@ Prebuilt indexes skip the matching build:
 - `--deacon_index ref.idx` skips `DEACON_INDEX`. It must be built with the same Deacon version as `deacon/filter` (0.15.0 in the current nf-core module).
 - `--minimap2_index ref.mmi` is used in place of the FASTA. A `.mmi` is tied to the preset it was built with, so only use it when **every sample in the run** uses that preset (for example, an ONT-only run with a `map-ont` index). Otherwise leave it unset and minimap2 indexes the FASTA on the fly, which is fast for spike-in-sized references.
 
-With no `--reference`, you must give `--deacon_index`, plus `--minimap2_index` unless `--skip_alignment` is set.
+With no `--reference`, give the prebuilt index for each nucleotide step you chose: `--deacon_index` for `deacon`, `--minimap2_index` for `minimap2`.
+
+DIAMOND works on proteins, so it takes its own input: `--diamond_db ref.dmnd`, or `--diamond_proteins ref.faa` to build one (published to `reference/`). A prebuilt `.dmnd` must come from a DIAMOND version compatible with the nf-core module (2.2.1).
 
 ## Parameters
 
@@ -181,6 +216,12 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 | `--outdir` | required | Output directory. |
 | `--publish_dir_mode` | `copy` | How results are published: `symlink`, `rellink`, `link`, `copy`, `copyNoFollow` or `move`. |
 
+### Step selection
+
+| Parameter | Default | Description |
+|---|---|---|
+| `--tools` | `deacon,minimap2` | Removal steps to run, comma-separated: any of `deacon`, `minimap2`, `diamond`, `kraken2`. See [Choosing steps with --tools](#choosing-steps-with---tools). |
+
 ### Reference
 
 | Parameter | Default | Description |
@@ -189,18 +230,20 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 | `--reference_name` | `reference` | Name for the combined reference and its indexes. |
 | `--deacon_index` | `null` | Prebuilt Deacon index (`.idx`). |
 | `--minimap2_index` | `null` | Prebuilt minimap2 index (`.mmi`); see the preset caveat above. |
+| `--diamond_db` | `null` | Prebuilt DIAMOND database (`.dmnd`) of reference proteins. |
+| `--diamond_proteins` | `null` | Protein FASTA of the reference, to build the DIAMOND database from. |
 
-### Step 1: QC (fastp)
+### QC (fastp)
 
 | Parameter | Default | Description |
 |---|---|---|
-| `--skip_qc` | `false` | Skip QC; raw reads go straight to Deacon. |
+| `--skip_qc` | `false` | Skip QC; raw reads go straight to the first removal step. |
 | `--fastp_short_args` | `--low_complexity_filter` | fastp arguments for Illumina reads (Scylla default). |
 | `--fastp_long_args` | `--disable_adapter_trimming --low_complexity_filter --qualified_quality_phred 10` | fastp arguments for ONT and PacBio reads (Scylla default). |
 | `--adapter_fasta` | `null` | Custom adapter FASTA for Illumina reads. |
 | `--save_qc_failed_reads` | `false` | Publish reads that fail fastp filters to `qc/fastp/`. |
 
-### Step 2: Deacon
+### deacon
 
 | Parameter | Default | Description |
 |---|---|---|
@@ -209,24 +252,29 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 | `--deacon_abs_threshold` | `2` | Minimum number of minimizer hits to call a read reference. |
 | `--deacon_rel_threshold` | `0.01` | Minimum fraction of a read's minimizers that must hit. |
 
-### Step 3: Alignment
+### minimap2
 
 | Parameter | Default | Description |
 |---|---|---|
-| `--skip_alignment` | `false` | Skip alignment; Deacon output is the final output. |
 | `--minimap2_args` | `null` | Extra minimap2 arguments for every platform (the preset is set automatically). |
 | `--pacbio_preset` | `map-hifi` | minimap2 preset for PacBio reads: `map-hifi` or `map-pb` (CLR). |
-| `--save_removed_reads` | `false` | Publish the reads removed by Deacon and by alignment to `removed_reads/`. |
+| `--save_removed_reads` | `false` | Publish the reads each removal step removed (Deacon, minimap2, DIAMOND, Kraken2) to `removed_reads/`. |
 
-### Step 4: Kraken2 (optional)
+### diamond
 
 | Parameter | Default | Description |
 |---|---|---|
-| `--run_kraken2` | `false` | Run Kraken2 on the final clean reads. |
-| `--kraken2_db` | `null` | Kraken2 database directory or `.tar.gz` (normally PlusPF). Required with `--run_kraken2`. |
+| `--diamond_args` | `--evalue 1e-5 --max-target-seqs 1` | DIAMOND blastx arguments for every platform. A read with any hit is removed, so these set how strict removal is (add `--id 80` or `--sensitive`, for example). |
+| `--diamond_long_args` | `--frameshift 15 --range-culling` | Added for ONT and PacBio reads: frameshift-tolerant alignment, and hits reported along the whole read. |
+
+### kraken2
+
+| Parameter | Default | Description |
+|---|---|---|
+| `--kraken2_db` | `null` | Kraken2 database directory or `.tar.gz` (normally PlusPF). Required when `--tools` includes `kraken2`. |
 | `--kraken2_confidence` | `0.0` | Kraken2 `--confidence` (0 to 1). |
-| `--reference_taxids` | `null` | NCBI taxids of the reference organism(s), space or comma separated, e.g. `'12242 10710'` (TMV, lambda). Children are included. Without it, Kraken2 runs but no reads are flagged. |
-| `--residual_reference_threshold` | `0.0` | A sample is flagged when reference-assigned fragments / all Kraken2 fragments is above this. `0.0` flags any residual reference read. |
+| `--reference_taxids` | `null` | NCBI taxids of the reference organism(s), space or comma separated, e.g. `'12242 10710'` (TMV, lambda). Children are included. **Required for `kraken2`**: reads assigned to these taxa are removed. |
+| `--residual_reference_threshold` | `0.0` | A sample is flagged when the reference fraction of the reads *entering* Kraken2 (what the earlier steps missed) is above this. `0.0` flags any. |
 
 ### Reporting and generic
 
@@ -240,14 +288,25 @@ Advanced: per-tool arguments can also be changed through `ext.args` in a custom 
 
 ## Usage examples
 
-**Deacon only (no alignment), several spike-in references:**
+**Deacon only, several spike-in references:**
 
 ```bash
 nextflow run main.nf -profile singularity \
     --input samplesheet.csv \
+    --tools deacon \
     --reference tmv.fasta,lambda.fasta,phix.fasta --reference_name spikeins \
-    --skip_alignment \
     --outdir results_deacon_only
+```
+
+**DIAMOND only, with a prebuilt protein database:**
+
+```bash
+nextflow run main.nf -profile docker \
+    --input samplesheet.csv \
+    --tools diamond \
+    --diamond_db tmv_proteins.dmnd \
+    --diamond_args '--evalue 1e-5 --max-target-seqs 1 --sensitive' \
+    --outdir results_diamond
 ```
 
 **Keep a record of everything removed:**
@@ -274,7 +333,7 @@ nextflow run main.nf -profile docker \
 nextflow run main.nf -profile docker \
     --input samplesheet.csv --reference tmv.fasta \
     --deacon_abs_threshold 3 --deacon_rel_threshold 0.05 \
-    --run_kraken2 --kraken2_db /db/k2_pluspf --reference_taxids 12242 \
+    --tools deacon,minimap2,kraken2 --kraken2_db /db/k2_pluspf --reference_taxids 12242 \
     --residual_reference_threshold 0.001 \
     --outdir results
 ```
@@ -296,48 +355,53 @@ nextflow run main.nf -profile singularity,slurm -c hpc.config \
 
 ```
 <outdir>/
-├── clean_reads/<sample>/            final reads, reference removed
-│   ├── <sample>.clean_1.fastq.gz        paired-end R1
-│   ├── <sample>.clean_2.fastq.gz        paired-end R2
-│   └── <sample>.clean_other.fastq.gz    single-end and long reads
+├── clean_reads/<sample>/            final reads, from the last removal step that ran
+│   ├── <sample>.clean_{1,2,other}.fastq.gz     minimap2 last (the default)
+│   ├── <sample>.diamond.clean{,_1,_2}.fastq.gz diamond last
+│   ├── <sample>.deacon{,_1,_2}.fq.gz           deacon last
+│   └── <sample>.kraken2.clean.extracted_kraken2_read{,_1,_2}.fastq.gz   kraken2 last
 ├── summary/
 │   └── removal_summary.tsv          one row per sample (see below)
 ├── qc/
 │   ├── fastp/                       <sample>.fastp.{html,json,log}  (+ *.fail.fastq.gz with --save_qc_failed_reads)
-│   └── stats/                       <sample>.raw.tsv, <sample>.clean.tsv  (seqkit stats)
+│   └── stats/                       <sample>.<stage>.tsv for raw, qc and each removal step (seqkit stats)
 ├── deacon/                          <sample>.deacon.json  (Deacon summary per sample)
-├── reference/                       Deacon index built from --reference
+├── diamond/<sample>/                <sample>.diamond_hits.txt (blastx hits) and .log
+├── reference/                       Deacon index and DIAMOND database, when built
 ├── removed_reads/<sample>/          only with --save_removed_reads
 │   ├── <sample>.deacon_removed*.fq.gz           removed by Deacon
-│   └── <sample>.aligned_removed_*.fastq.gz      removed by alignment
-├── kraken2/<sample>/                only with --run_kraken2
-│   ├── <sample>.kraken2.report.txt
-│   └── <sample>.reference_taxa.extracted_kraken2_read*.fastq.gz   reads still assigned to --reference_taxids
+│   ├── <sample>.aligned_removed_*.fastq.gz      removed by minimap2
+│   ├── <sample>.diamond.removed*.fastq.gz       removed by DIAMOND
+│   └── <sample>.kraken2.removed.extracted_kraken2_read*.fastq.gz   removed by Kraken2
+├── kraken2/<sample>/                <sample>.kraken2.report.txt, only with kraken2 in --tools
 ├── multiqc/                         multiqc_report.html (fastp, Kraken2)
 └── pipeline_info/                   execution report, timeline, trace and DAG
 ```
 
-Single-end clean reads end in `_other.fastq.gz` because `samtools fastq` writes reads without a read-1/read-2 flag to that stream.
+When minimap2 is the last step, single-end clean reads end in `_other.fastq.gz` because `samtools fastq` writes reads without a read-1/read-2 flag to that stream.
 
 ## The removal summary table
 
-`summary/removal_summary.tsv` has one row per sample, sorted by sample ID:
+`summary/removal_summary.tsv` has one row per sample, sorted by sample ID. The columns are the same whichever steps ran; a step that did not run shows `NA`. Every count comes from `seqkit stats` on that stage's FASTQ files.
 
 | Column | Meaning |
 |---|---|
 | `sample`, `platform`, `layout` | From the samplesheet; `layout` is `single` or `paired`. |
+| `tools` | The `--tools` value the run used. |
 | `reads_raw` | Reads in the input FASTQ(s). Paired samples count both mates. |
-| `reads_after_qc` | Reads entering Deacon (Deacon's `seqs_in`). |
+| `reads_after_qc` | Reads after fastp (`NA` with `--skip_qc`). |
 | `removed_qc` | `reads_raw − reads_after_qc`. |
-| `removed_deacon` | Reads Deacon removed (`seqs_removed`). |
-| `removed_alignment` | Deacon output minus clean reads. |
-| `reads_clean` | Reads in the final clean FASTQ(s). |
+| `removed_deacon` | Reads into Deacon minus reads out. |
+| `removed_minimap2` | Reads into minimap2 minus reads kept (unmapped). |
+| `removed_diamond` | Reads into DIAMOND minus reads with no hit. |
+| `removed_kraken2` | Reads into Kraken2 minus reads kept. |
+| `reads_clean` | Reads after the last removal step. |
 | `pct_retained` | `100 × reads_clean / reads_raw`. |
-| `kraken2_fragments` | All fragments Kraken2 saw, classified or not (a pair counts once). With `--run_kraken2` only. |
-| `kraken2_reference_fragments` | Fragments assigned to `--reference_taxids`, children included. |
+| `kraken2_fragments` | All fragments entering Kraken2, classified or not (a pair counts once). Only when `kraken2` is in `--tools`. |
+| `kraken2_reference_fragments` | Fragments Kraken2 assigned to `--reference_taxids`, children included, and so removed. |
 | `kraken2_reference_fraction` | `kraken2_reference_fragments / kraken2_fragments`. |
 | `kraken2_reference_taxa` | Which reference taxa were hit, as `name(taxid):count`. |
-| `residual_reference_flag` | `FLAG` if the fraction is above `--residual_reference_threshold`, else `ok`. |
+| `residual_reference_flag` | `FLAG` if the fraction is above `--residual_reference_threshold`, else `ok`. A flag means the earlier steps left reference reads that Kraken2 had to catch. |
 
 Missing values are written as `NA`.
 
@@ -378,8 +442,9 @@ nextflow run main.nf -profile test,docker
 What has been checked so far (Nextflow 25.10.2):
 
 - `nextflow lint` reports no errors.
-- `-stub-run` completes for the test profile, for `--run_kraken2` with `--reference_taxids`, for `--skip_alignment`, and for multiple reference FASTAs.
-- `bin/summarise_removal.py` was checked by hand against example seqkit, Deacon and Kraken2 files.
+- `-stub-run` completes for the test profile, for multiple reference FASTAs, and for each `--tools` choice: `deacon`, `minimap2`, `diamond` (with `--diamond_db`), `kraken2`, `deacon,diamond,kraken2` listed out of order (with `--diamond_proteins`), all four, and `kraken2` with `--skip_qc`. An unknown tool name, `diamond` without a database and `kraken2` without `--reference_taxids` all stop the run with a clear message.
+- `bin/summarise_removal.py` was checked by hand against example seqkit and Kraken2 files.
+- The `DIAMOND_REMOVE` read-ID matching was checked with seqkit 2.13.0: a hit on one mate removes both mates, `/1` and `/2` suffixes are handled, and a sample with no hits keeps every read.
 
 Not yet done: a real (non-stub) run, nf-test tests for the new subworkflows, and pytest tests for `summarise_removal.py`. The existing nf-test and pytest suites in the repository still need porting.
 
@@ -390,13 +455,14 @@ main.nf                                   entry point: parameter checks, samples
 workflows/reference_removal.nf            wires the steps together, builds the summary and MultiQC
 subworkflows/local/
   utils_reference_removal.nf              parameter validation and samplesheet parsing
-  prepare_reference.nf                    concatenate FASTAs, build the Deacon index
+  prepare_reference.nf                    concatenate FASTAs, build the Deacon index and DIAMOND database
   read_qc.nf                              fastp, routed by platform
-  reference_deplete.nf                    Deacon, then minimap2 + samtools
-  taxonomic_screen.nf                     Kraken2 + KrakenTools
+  reference_deplete.nf                    the chosen removal steps: Deacon, minimap2 + samtools, DIAMOND, Kraken2
+  kraken2_remove.nf                       Kraken2 + KrakenTools: drop reads assigned to the reference taxa
 subworkflows/nf-core/                     installed by install_nfcore_components.sh
 modules/local/
   deacon_search.nf                        Deacon in search mode (record of removed reads)
+  diamond_remove.nf                       drop reads with a DIAMOND hit (both mates of a pair)
   read_accounting.nf                      per-sample summary row
 modules/nf-core/                          installed by install_nfcore_components.sh
 bin/summarise_removal.py                  builds the summary row
@@ -415,27 +481,30 @@ tests/data/                               tiny test data
 
 | Component | Used for |
 |---|---|
-| `fastp` | Step 1 QC, all platforms |
-| `deacon/index`, `deacon/filter` | Step 2 |
-| `minimap2/align` | Step 3 alignment |
-| `samtools/fastq` | Step 3 split unmapped (kept) from mapped (removed) |
-| `kraken2/kraken2`, `krakentools/extractkrakenreads` | Step 4 |
+| `fastp` | QC, all platforms |
+| `deacon/index`, `deacon/filter` | `deacon` step |
+| `minimap2/align` | `minimap2` step |
+| `samtools/fastq` | `minimap2` step: split unmapped (kept) from mapped (removed) |
+| `diamond/makedb`, `diamond/blastx` | `diamond` step |
+| `kraken2/kraken2`, `krakentools/extractkrakenreads` | `kraken2` step: classify, then split kept and removed reads |
 | `untar` | Unpack a `.tar.gz` Kraken2 database |
-| `find/concatenate` | Combine reference FASTAs |
-| `seqkit/stats` | Raw and clean read counts |
+| `find/concatenate` | Combine reference FASTAs; join R1 and R2 into one DIAMOND query |
+| `seqkit/stats` | Read counts after every stage |
 | `multiqc` | Report |
 | `utils_nfschema_plugin` (subworkflow) | Parameter validation and help |
 
-Two small local modules remain:
+Three small local modules remain:
 
 - `DEACON_SEARCH` exists because nf-core `deacon/filter` always runs in deplete mode (`-d`). An upstream PR adding a mode input would let it go.
+- `DIAMOND_REMOVE` exists because nf-core `seqkit/grep` filters one file against one shared pattern file, so it cannot drop both mates of a pair using each sample's own hit list.
 - `READ_ACCOUNTING` builds the summary row.
 
 ## Status and known gaps
 
 - **Not run on real data yet.** Stub runs check how the steps connect, not what the tools do.
 - **Deacon version.** The nf-core Deacon modules pin 0.15.0; the v2 pipeline used 0.17.0. Bumping the module upstream, or overriding its container, is worth doing.
-- **Deacon summary fields.** The summary script reads `seqs_in`, `seqs_out` and `seqs_removed` from Deacon's JSON. Whether paired input is counted as reads or pairs should be confirmed on real output.
+- **DIAMOND settings.** The defaults (`--evalue 1e-5`, any hit removes the read) have not been tuned on real data. Short reads give short translated alignments, so check the false-removal rate on a sample with no reference in it before relying on it.
+- **DIAMOND query size.** For paired reads the nf-core blastx module decompresses the concatenated R1+R2 file before searching, which needs disk space of about the uncompressed read size.
 - **QC differences from Scylla.** The nf-core fastp module always adds `--detect_adapter_for_pe` for paired reads, which Scylla does not, and its fastp version (1.4.0) may differ from Scylla's container.
 - **Overlapping taxids.** If `--reference_taxids` lists a taxon and one of its ancestors, Kraken2 counts are added twice.
 - **Validation mode.** The v2 synthetic spike-in validation (pbsim3, dwgsim and the confusion-matrix report) is not part of this version. The plan is to rebuild it on the same `REFERENCE_DEPLETE` subworkflow, with the pbsim error model as a parameter instead of a site-specific path.
@@ -445,8 +514,8 @@ Two small local modules remain:
 | Area | v2 | This version |
 |---|---|---|
 | QC | none | fastp with Scylla settings |
-| Reference removal | Deacon only | Deacon, then minimap2 |
-| Kraken2 screen | none | optional, PlusPF, flags residual reference |
+| Reference removal | Deacon only | any of Deacon, minimap2, DIAMOND and Kraken2, chosen with `--tools` |
+| Kraken2 | none | optional removal step (`--tools ...,kraken2`), PlusPF, removes reads assigned to the reference taxa and flags what earlier steps missed |
 | Samplesheet | positional columns, no platform; or `--sample_data_dir` | named columns with `platform`, schema-validated |
 | Single-end Illumina | treated as long reads | handled as short reads |
 | Modules | all hand-written | nf-core wherever possible |

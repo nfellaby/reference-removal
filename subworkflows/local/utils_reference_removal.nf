@@ -62,16 +62,28 @@ workflow PIPELINE_INITIALISATION {
 // Cross-parameter checks that the JSON schema cannot express
 //
 def validateInputParameters() {
-    if (!params.reference && !params.deacon_index) {
-        error("Supply --reference (FASTA, comma-separated list, or glob) and/or --deacon_index.")
+    def valid = [ 'deacon', 'minimap2', 'diamond', 'kraken2' ]
+    def tools = params.tools.toString().tokenize(',').collect { t -> t.trim().toLowerCase() }
+    def unknown = tools.findAll { t -> !(t in valid) }
+    if (unknown) {
+        error("Unknown --tools value(s): ${unknown.join(', ')}. Choose from: ${valid.join(', ')}.")
     }
-    if (!params.reference && !params.skip_alignment && !params.minimap2_index) {
-        error("Alignment-based removal needs --reference or --minimap2_index (or --skip_alignment).")
+    if (!tools) {
+        error("--tools must include at least one of: ${valid.join(', ')}.")
     }
-    if (params.run_kraken2 && !params.kraken2_db) {
-        error("--run_kraken2 requires --kraken2_db (e.g. the PlusPF database, directory or .tar.gz).")
+    if ('deacon' in tools && !params.reference && !params.deacon_index) {
+        error("deacon needs --reference (FASTA, comma-separated list, or glob) or --deacon_index.")
     }
-    if (params.run_kraken2 && !params.reference_taxids) {
-        log.warn("--run_kraken2 without --reference_taxids: Kraken2 will run, but no reads will be flagged as reference-associated.")
+    if ('minimap2' in tools && !params.reference && !params.minimap2_index) {
+        error("minimap2 needs --reference or --minimap2_index.")
+    }
+    if ('diamond' in tools && !params.diamond_db && !params.diamond_proteins) {
+        error("diamond needs --diamond_db (.dmnd) or --diamond_proteins (protein FASTA of the reference).")
+    }
+    if ('kraken2' in tools && !params.kraken2_db) {
+        error("kraken2 requires --kraken2_db (e.g. the PlusPF database, directory or .tar.gz).")
+    }
+    if ('kraken2' in tools && !params.reference_taxids) {
+        error("kraken2 removes reads assigned to --reference_taxids, so it needs them (e.g. --reference_taxids '12242 10710'; children are included).")
     }
 }

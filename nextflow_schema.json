@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/nfellaby/reference-removal/main/nextflow_schema.json",
     "title": "nfellaby/reference-removal pipeline parameters",
-    "description": "QC, Deacon depletion, alignment-based removal and optional Kraken2 screening of reference reads in metagenomic FASTQ.",
+    "description": "QC, then user-selected reference removal (Deacon, minimap2, DIAMOND, Kraken2) of metagenomic FASTQ.",
     "type": "object",
     "$defs": {
         "input_output_options": {
@@ -42,6 +42,19 @@
                 "outdir"
             ]
         },
+        "step_selection": {
+            "title": "Step selection",
+            "type": "object",
+            "properties": {
+                "tools": {
+                    "type": "string",
+                    "default": "deacon,minimap2",
+                    "description": "Removal steps to run, comma-separated: any of deacon, minimap2, diamond, kraken2",
+                    "help_text": "Steps always run in the order deacon -> minimap2 -> diamond -> kraken2, whatever order you list them in. kraken2 removes reads assigned to --reference_taxids (children included).",
+                    "pattern": "^\\s*(deacon|minimap2|diamond|kraken2)\\s*(,\\s*(deacon|minimap2|diamond|kraken2)\\s*)*$"
+                }
+            }
+        },
         "reference_options": {
             "title": "Reference options",
             "type": "object",
@@ -66,11 +79,23 @@
                     "description": "Prebuilt minimap2 index (.mmi); only valid when every sample uses the preset it was built with",
                     "format": "file-path",
                     "exists": true
+                },
+                "diamond_db": {
+                    "type": "string",
+                    "description": "Prebuilt DIAMOND database (.dmnd) of reference proteins; used by the diamond step",
+                    "format": "file-path",
+                    "exists": true
+                },
+                "diamond_proteins": {
+                    "type": "string",
+                    "description": "Protein FASTA of the reference to build a DIAMOND database from (if no --diamond_db)",
+                    "format": "file-path",
+                    "exists": true
                 }
             }
         },
         "qc_options": {
-            "title": "Step 1: QC (fastp, matches mSCAPE/Scylla)",
+            "title": "QC (fastp, matches mSCAPE/Scylla)",
             "type": "object",
             "properties": {
                 "skip_qc": {
@@ -102,7 +127,7 @@
             }
         },
         "deacon_options": {
-            "title": "Step 2: Deacon",
+            "title": "deacon step",
             "type": "object",
             "properties": {
                 "deacon_kmer": {
@@ -128,14 +153,9 @@
             }
         },
         "alignment_options": {
-            "title": "Step 3: alignment-based removal (minimap2)",
+            "title": "minimap2 step",
             "type": "object",
             "properties": {
-                "skip_alignment": {
-                    "type": "boolean",
-                    "description": "Skip alignment-based removal (Deacon only)",
-                    "default": false
-                },
                 "pacbio_preset": {
                     "type": "string",
                     "description": "minimap2 preset for PacBio reads",
@@ -147,7 +167,7 @@
                 },
                 "save_removed_reads": {
                     "type": "boolean",
-                    "description": "Save reads removed by Deacon and by alignment",
+                    "description": "Save the reads each removal step removed (deacon, minimap2, diamond)",
                     "default": false
                 },
                 "minimap2_args": {
@@ -156,15 +176,26 @@
                 }
             }
         },
-        "kraken2_options": {
-            "title": "Step 4: Kraken2 screen (optional)",
+        "diamond_options": {
+            "title": "diamond step",
             "type": "object",
             "properties": {
-                "run_kraken2": {
-                    "type": "boolean",
-                    "description": "Run Kraken2 on the final cleaned reads",
-                    "default": false
+                "diamond_args": {
+                    "type": "string",
+                    "default": "--evalue 1e-5 --max-target-seqs 1",
+                    "description": "DIAMOND blastx arguments (all platforms). A read with any hit is removed."
                 },
+                "diamond_long_args": {
+                    "type": "string",
+                    "default": "--frameshift 15 --range-culling",
+                    "description": "Extra DIAMOND blastx arguments for ONT/PacBio reads"
+                }
+            }
+        },
+        "kraken2_options": {
+            "title": "kraken2 step",
+            "type": "object",
+            "properties": {
                 "kraken2_db": {
                     "type": "string",
                     "description": "Kraken2 database (e.g. PlusPF) directory or .tar.gz",
@@ -183,11 +214,11 @@
                         "string",
                         "integer"
                     ],
-                    "description": "NCBI taxids of the reference organism(s), space/comma separated; children included"
+                    "description": "NCBI taxids of the reference organism(s), space/comma separated; children included. Required for kraken2: reads assigned to these are removed."
                 },
                 "residual_reference_threshold": {
                     "type": "number",
-                    "description": "Flag a sample if the reference fraction of Kraken2 fragments exceeds this",
+                    "description": "Flag a sample if the reference fraction of the fragments entering kraken2 (what earlier steps missed) exceeds this",
                     "default": 0.0
                 }
             }
@@ -225,6 +256,9 @@
             "$ref": "#/$defs/input_output_options"
         },
         {
+            "$ref": "#/$defs/step_selection"
+        },
+        {
             "$ref": "#/$defs/reference_options"
         },
         {
@@ -235,6 +269,9 @@
         },
         {
             "$ref": "#/$defs/alignment_options"
+        },
+        {
+            "$ref": "#/$defs/diamond_options"
         },
         {
             "$ref": "#/$defs/kraken2_options"
