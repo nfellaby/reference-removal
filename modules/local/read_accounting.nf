@@ -1,7 +1,7 @@
 /*
     Per-sample read accounting: how many reads survive each stage (raw, qc, then each
-    removal step that ran), and, if Kraken2 ran, how many final reads are still assigned
-    to the reference taxa.
+    removal step that ran), and, if Kraken2 ran, how many of the reads entering it were
+    assigned to the reference taxa (i.e. what the earlier steps missed).
     One TSV row per sample; rows are concatenated into removal_summary.tsv in the workflow.
 */
 process READ_ACCOUNTING {
@@ -25,7 +25,7 @@ process READ_ACCOUNTING {
     task.ext.when == null || task.ext.when
 
     script:
-    // stages and stats are in the same (pipeline) order: raw, qc, deacon, minimap2, diamond
+    // stages and stats are in the same (pipeline) order: raw, qc, deacon, minimap2, diamond, kraken2
     def stage_args = [ stages, [ stats ].flatten() ].transpose().collect { s, f -> "${s}=${f}" }.join(' ')
     def kraken = kraken2_report ? "--kraken2-report ${kraken2_report}" : ''
     def taxids = reference_taxids ? "--reference-taxids '${reference_taxids}'" : ''

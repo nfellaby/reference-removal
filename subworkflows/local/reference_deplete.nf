@@ -1,8 +1,9 @@
 /*
     Reference removal, built from the steps the user picks with --tools.
 
-    Steps always run in this order, whatever order --tools lists them in, so the
-    cheapest step sees the most reads and DIAMOND (the slowest) sees the fewest:
+    Steps always run in this order, whatever order --tools lists them in. The sequence-
+    specific steps come first; Kraken2 runs last as a final taxonomic catch, so its report
+    shows any reference reads the earlier steps left behind:
 
     deacon    Minimizer matching, fast and alignment-free.
               DEACON_FILTER (nf-core, deplete mode)   -> reads with reference minimizers removed
@@ -19,6 +20,9 @@
               FIND_CONCATENATE (paired: R1 + R2 into one query) -> DIAMOND_BLASTX (nf-core)
               -> DIAMOND_REMOVE (local: drop every read with a hit, optional removed record)
 
+    kraken2   Taxonomic classification (PlusPF by default). Reads Kraken2 assigns to
+              --reference_taxids (children included) are removed; see kraken2_remove.nf.
+
     Paired-end rule for every step: a pair is removed if EITHER mate is assigned to the reference.
 
     Every step's output is also emitted on `stage_reads` as [ meta, stage, reads ], so the
@@ -33,6 +37,7 @@ include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_REMOVED } from '../../modules/nf-core
 include { FIND_CONCATENATE as CONCAT_DIAMOND_QUERY } from '../../modules/nf-core/find/concatenate/main'
 include { DIAMOND_BLASTX                           } from '../../modules/nf-core/diamond/blastx/main'
 include { DIAMOND_REMOVE                           } from '../../modules/local/diamond_remove'
+include { KRAKEN2_REMOVE                           } from './kraken2_remove'
 
 workflow REFERENCE_DEPLETE {
 
@@ -48,6 +53,7 @@ workflow REFERENCE_DEPLETE {
     ch_stage_reads = channel.empty()
     ch_removed     = channel.empty()
     ch_deacon_json = channel.empty()
+    ch_kraken2_rep = channel.empty()
     ch_multiqc     = channel.empty()
 
     // ---------------------------------------------------------------- deacon
@@ -124,10 +130,22 @@ workflow REFERENCE_DEPLETE {
         ch_removed     = ch_removed.mix( DIAMOND_REMOVE.out.removed )
     }
 
+    // ---------------------------------------------------------------- kraken2
+    if ('kraken2' in tools) {
+        KRAKEN2_REMOVE ( ch_current )
+
+        ch_current     = KRAKEN2_REMOVE.out.clean_reads
+        ch_stage_reads = ch_stage_reads.mix( ch_current.map { meta, reads -> [ meta, 'kraken2', reads ] } )
+        ch_removed     = ch_removed.mix( KRAKEN2_REMOVE.out.removed )
+        ch_kraken2_rep = KRAKEN2_REMOVE.out.report
+        ch_multiqc     = ch_multiqc.mix( KRAKEN2_REMOVE.out.multiqc )
+    }
+
     emit:
     clean_reads = ch_current       // [ meta, [ fastq ] ]  after the last selected step (final)
     stage_reads = ch_stage_reads   // [ meta, stage, [ fastq ] ]  output of each selected step
     deacon_json = ch_deacon_json   // [ meta, json ]  (empty unless deacon ran)
+    kraken2_report = ch_kraken2_rep  // [ meta, report.txt ]  (empty unless kraken2 ran)
     removed     = ch_removed       // [ meta, [ fastq ] ]  optional, --save_removed_reads
     multiqc     = ch_multiqc
 }

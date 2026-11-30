@@ -4,10 +4,11 @@ Build one row of the per-sample removal summary.
 
 Inputs
   --stage-stats       STAGE=FILE pairs in pipeline order, from seqkit stats --tabular
-                      (one row per FASTQ). Stages: raw, qc, deacon, minimap2, diamond;
+                      (one row per FASTQ). Stages: raw, qc, deacon, minimap2, diamond, kraken2;
                       qc is absent with --skip_qc, removal steps only if selected.
   --tools             the --tools value the pipeline ran with (recorded in the table)
-  --kraken2-report    optional Kraken2 report (on final cleaned reads)
+  --kraken2-report    optional Kraken2 report, on the reads ENTERING the kraken2 step, so
+                      its reference counts are what the earlier steps left behind
   --reference-taxids  optional space/comma separated taxids to highlight
 
 Columns are the same whichever steps ran; a step that did not run reports NA.
@@ -22,8 +23,8 @@ import re
 import sys
 
 
-STAGES = ["raw", "qc", "deacon", "minimap2", "diamond"]
-REMOVAL_STEPS = ["deacon", "minimap2", "diamond"]
+STAGES = ["raw", "qc", "deacon", "minimap2", "diamond", "kraken2"]
+REMOVAL_STEPS = ["deacon", "minimap2", "diamond", "kraken2"]
 
 
 def seqkit_reads(path):

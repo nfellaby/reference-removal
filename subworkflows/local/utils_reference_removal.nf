@@ -68,12 +68,8 @@ def validateInputParameters() {
     if (unknown) {
         error("Unknown --tools value(s): ${unknown.join(', ')}. Choose from: ${valid.join(', ')}.")
     }
-    if (!tools.any { t -> t in [ 'deacon', 'minimap2', 'diamond' ] }) {
-        if ('kraken2' in tools) {
-            log.warn("--tools has only kraken2: reads are QC'd and screened, but nothing is removed. Add deacon, minimap2 and/or diamond to remove reference reads.")
-        } else {
-            error("--tools must include at least one of: ${valid.join(', ')}.")
-        }
+    if (!tools) {
+        error("--tools must include at least one of: ${valid.join(', ')}.")
     }
     if ('deacon' in tools && !params.reference && !params.deacon_index) {
         error("deacon needs --reference (FASTA, comma-separated list, or glob) or --deacon_index.")
@@ -88,6 +84,6 @@ def validateInputParameters() {
         error("kraken2 requires --kraken2_db (e.g. the PlusPF database, directory or .tar.gz).")
     }
     if ('kraken2' in tools && !params.reference_taxids) {
-        log.warn("kraken2 without --reference_taxids: Kraken2 will run, but no reads will be flagged as reference-associated.")
+        error("kraken2 removes reads assigned to --reference_taxids, so it needs them (e.g. --reference_taxids '12242 10710'; children are included).")
     }
 }

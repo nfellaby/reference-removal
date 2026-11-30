@@ -3,11 +3,11 @@
     REFERENCE_REMOVAL
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-    --tools picks the steps (any of deacon, minimap2, diamond, kraken2). Selected steps
-    always run in this order:
+    --tools picks the removal steps (any of deacon, minimap2, diamond, kraken2). Selected
+    steps always run in this order:
 
-    samplesheet ─> READ_QC ─> [deacon] ─> [minimap2] ─> [diamond] ─> clean reads ─> [kraken2 screen]
-                   fastp      ╰─────────── REFERENCE_DEPLETE ───────╯
+    samplesheet ─> READ_QC ─> [deacon] ─> [minimap2] ─> [diamond] ─> [kraken2] ─> clean reads
+                   fastp      ╰──────────────── REFERENCE_DEPLETE ─────────────╯
 
     SEQKIT_STATS counts reads at every stage (raw, qc, then each selected step), and
     READ_ACCOUNTING turns those counts into summary/removal_summary.tsv. MultiQC at the end.
@@ -16,7 +16,6 @@
 include { PREPARE_REFERENCE  } from '../subworkflows/local/prepare_reference'
 include { READ_QC            } from '../subworkflows/local/read_qc'
 include { REFERENCE_DEPLETE  } from '../subworkflows/local/reference_deplete'
-include { TAXONOMIC_SCREEN   } from '../subworkflows/local/taxonomic_screen'
 include { SEQKIT_STATS       } from '../modules/nf-core/seqkit/stats/main'
 include { READ_ACCOUNTING    } from '../modules/local/read_accounting'
 include { MULTIQC            } from '../modules/nf-core/multiqc/main'
@@ -42,7 +41,7 @@ workflow REFERENCE_REMOVAL {
     ch_multiqc_files = ch_multiqc_files.mix( READ_QC.out.multiqc )
 
     //
-    // 2. Reference removal: the selected steps from deacon, minimap2, diamond
+    // 2. Reference removal: the selected steps from deacon, minimap2, diamond, kraken2
     //
     REFERENCE_DEPLETE (
         READ_QC.out.reads,
@@ -54,20 +53,12 @@ workflow REFERENCE_REMOVAL {
     ch_clean_reads   = REFERENCE_DEPLETE.out.clean_reads
     ch_multiqc_files = ch_multiqc_files.mix( REFERENCE_DEPLETE.out.multiqc )
 
-    //
-    // 3. Optional Kraken2 (PlusPF) screen of the final reads
-    //
-    ch_kraken_report = channel.empty()
-    if ('kraken2' in tools) {
-        TAXONOMIC_SCREEN ( ch_clean_reads )
-        ch_kraken_report = TAXONOMIC_SCREEN.out.report
-        ch_multiqc_files = ch_multiqc_files.mix( TAXONOMIC_SCREEN.out.multiqc )
-    }
+    ch_kraken_report = REFERENCE_DEPLETE.out.kraken2_report
 
     //
     // Read counts at every stage: raw, qc (unless --skip_qc), then each selected removal step
     //
-    def removal_steps = [ 'deacon', 'minimap2', 'diamond' ]   // run order, set in REFERENCE_DEPLETE
+    def removal_steps = [ 'deacon', 'minimap2', 'diamond', 'kraken2' ]   // run order, set in REFERENCE_DEPLETE
     def stages = [ 'raw' ] + ( params.skip_qc ? [] : [ 'qc' ] ) + removal_steps.findAll { s -> s in tools }
 
     ch_stage_reads = ch_samplesheet.map { meta, reads -> [ meta, 'raw', reads ] }
