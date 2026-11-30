@@ -17,7 +17,7 @@
 */
 
 include { DEACON_FILTER                          } from '../../../modules/nf-core/deacon/filter/main'
-include { DEACON_SEARCH                          } from '../../../modules/local/deacon_search/main'
+include { DEACON_SEARCH                          } from '../../../modules/local/deacon_search'
 include { MINIMAP2_ALIGN                         } from '../../../modules/nf-core/minimap2/align/main'
 include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_KEPT    } from '../../../modules/nf-core/samtools/fastq/main'
 include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_REMOVED } from '../../../modules/nf-core/samtools/fastq/main'
