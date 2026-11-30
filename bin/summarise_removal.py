@@ -3,10 +3,14 @@
 Build one row of the per-sample removal summary.
 
 Inputs
-  --raw-stats / --clean-stats  seqkit stats --tabular output (one row per FASTQ)
-  --deacon-json                Deacon --summary JSON for stage 1
-  --kraken2-report             optional Kraken2 report (on final cleaned reads)
-  --reference-taxids           optional space/comma separated taxids to highlight
+  --stage-stats       STAGE=FILE pairs in pipeline order, from seqkit stats --tabular
+                      (one row per FASTQ). Stages: raw, qc, deacon, minimap2, diamond;
+                      qc is absent with --skip_qc, removal steps only if selected.
+  --tools             the --tools value the pipeline ran with (recorded in the table)
+  --kraken2-report    optional Kraken2 report (on final cleaned reads)
+  --reference-taxids  optional space/comma separated taxids to highlight
+
+Columns are the same whichever steps ran; a step that did not run reports NA.
 
 Read counts are summed across files, so a paired-end sample counts both mates.
 Kraken2 counts fragments (a pair is one fragment), as reported by Kraken2.
@@ -14,28 +18,18 @@ Kraken2 counts fragments (a pair is one fragment), as reported by Kraken2.
 
 import argparse
 import csv
-import json
 import re
 import sys
+
+
+STAGES = ["raw", "qc", "deacon", "minimap2", "diamond"]
+REMOVAL_STEPS = ["deacon", "minimap2", "diamond"]
 
 
 def seqkit_reads(path):
     with open(path) as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
     return sum(int(r["num_seqs"].replace(",", "")) for r in rows)
-
-
-def deacon_counts(path):
-    with open(path) as fh:
-        d = json.load(fh)
-    # Deacon summary keys (v0.15+): seqs_in, seqs_out, seqs_removed, bp_in, bp_out, bp_removed
-    seqs_in = d.get("seqs_in")
-    seqs_out = d.get("seqs_out")
-    removed = d.get(
-        "seqs_removed",
-        (seqs_in - seqs_out) if seqs_in is not None and seqs_out is not None else None,
-    )
-    return seqs_in, seqs_out, removed
 
 
 def kraken_reference_hits(path, taxids):
@@ -63,9 +57,8 @@ def main(argv=None):
     p.add_argument("--sample", required=True)
     p.add_argument("--platform", required=True)
     p.add_argument("--layout", required=True, choices=["single", "paired"])
-    p.add_argument("--raw-stats", required=True)
-    p.add_argument("--clean-stats", required=True)
-    p.add_argument("--deacon-json", required=True)
+    p.add_argument("--tools", required=True)
+    p.add_argument("--stage-stats", required=True, nargs="+", metavar="STAGE=FILE")
     p.add_argument("--kraken2-report")
     p.add_argument("--reference-taxids", default="")
     p.add_argument(
@@ -77,25 +70,39 @@ def main(argv=None):
     p.add_argument("-o", "--output", required=True)
     a = p.parse_args(argv)
 
-    raw = seqkit_reads(a.raw_stats)
-    clean = seqkit_reads(a.clean_stats)
-    d_in, d_out, d_removed = deacon_counts(a.deacon_json)
+    counts = {}
+    order = []
+    for item in a.stage_stats:
+        stage, _, path = item.partition("=")
+        if stage not in STAGES or not path:
+            p.error(
+                f"--stage-stats: bad item '{item}', expected STAGE=FILE with STAGE in {STAGES}"
+            )
+        counts[stage] = seqkit_reads(path)
+        order.append(stage)
 
-    qc_removed = raw - d_in if d_in is not None else None
-    align_removed = d_out - clean if d_out is not None else None
+    raw = counts["raw"]
+    clean = counts[order[-1]]
 
     row = {
         "sample": a.sample,
         "platform": a.platform,
         "layout": a.layout,
+        "tools": a.tools,
         "reads_raw": raw,
-        "reads_after_qc": d_in,
-        "removed_qc": qc_removed,
-        "removed_deacon": d_removed,
-        "removed_alignment": align_removed,
-        "reads_clean": clean,
-        "pct_retained": round(100 * clean / raw, 3) if raw else 0,
+        "reads_after_qc": counts.get("qc"),
+        "removed_qc": raw - counts["qc"] if "qc" in counts else None,
     }
+    # Each removal step: reads in (output of the previous stage that ran) minus reads out
+    removed = {
+        stage: counts[prev] - counts[stage]
+        for prev, stage in zip(order, order[1:])
+        if stage in REMOVAL_STEPS
+    }
+    for stage in REMOVAL_STEPS:  # fixed column order, NA for steps that did not run
+        row[f"removed_{stage}"] = removed.get(stage)
+    row["reads_clean"] = clean
+    row["pct_retained"] = round(100 * clean / raw, 3) if raw else 0
 
     if a.kraken2_report:
         taxids = set(t for t in re.split(r"[,\s]+", a.reference_taxids) if t)

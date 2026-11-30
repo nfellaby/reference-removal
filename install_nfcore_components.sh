@@ -25,7 +25,8 @@ modules=(
   deacon/index deacon/filter                       # 2. Deacon
   minimap2/align                                   # 3. alignment (sr, map-ont, map-hifi)
   samtools/fastq                                   # 3. split mapped / unmapped
-  kraken2/kraken2 krakentools/extractkrakenreads   # 4. Kraken2 screen
+  diamond/makedb diamond/blastx                    # 4. DIAMOND (blastx vs reference proteins)
+  kraken2/kraken2 krakentools/extractkrakenreads   # 5. Kraken2 screen
   untar find/concatenate seqkit/stats multiqc      # utilities
 )
 for m in "${modules[@]}"; do nf-core modules install "$m"; done
