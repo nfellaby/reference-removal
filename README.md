@@ -132,6 +132,8 @@ modules:      fastp  deacon/index  deacon/filter  minimap2/align  samtools/fastq
 subworkflow:  utils_nfschema_plugin
 ```
 
+The script is safe to re-run: components that are already installed are skipped, so after a pipeline update that adds modules, running it again installs only the new ones. `bash install_nfcore_components.sh --update` also updates the installed components to their latest nf-core versions.
+
 `bin/summarise_removal.py` must be executable (`chmod +x bin/summarise_removal.py`); Nextflow adds `bin/` to each task's `PATH`.
 
 ## Quick start
