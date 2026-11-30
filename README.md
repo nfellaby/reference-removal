@@ -185,6 +185,8 @@ Rules the pipeline enforces:
 
 ## Input: reference(s)
 
+> **Removing human reads?** [docs/human_removal.md](docs/human_removal.md) lists the reference data for each step (the Deacon `panhuman-1` index, the CHM13 genome, the UniProt human proteome, the Kraken2 PlusPF database and taxid 9606), with download commands, resource settings and a full example command.
+
 `--reference` takes:
 
 - one FASTA: `--reference tmv.fasta`
