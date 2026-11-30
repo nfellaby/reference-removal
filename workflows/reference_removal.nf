@@ -16,7 +16,7 @@ include { REFERENCE_DEPLETE  } from '../subworkflows/local/reference_deplete'
 include { TAXONOMIC_SCREEN   } from '../subworkflows/local/taxonomic_screen'
 include { SEQKIT_STATS as SEQKIT_STATS_RAW   } from '../modules/nf-core/seqkit/stats/main'
 include { SEQKIT_STATS as SEQKIT_STATS_CLEAN } from '../modules/nf-core/seqkit/stats/main'
-include { READ_ACCOUNTING    } from '../modules/local/read_accounting/main'
+include { READ_ACCOUNTING    } from '../modules/local/read_accounting'
 include { MULTIQC            } from '../modules/nf-core/multiqc/main'
 
 
