@@ -1,0 +1,67 @@
+/*
+    Simulate long reads from the reference with PBSIM3 (validation mode, ONT and PacBio).
+    There is no nf-core PBSIM3 module, so this one is local. Same container as v2.
+
+    PBSIM3 takes a depth, not a read count, so the depth is worked out from the reference
+    length:  depth = n_reads x --length-mean / reference length. The read count is
+    therefore approximate.
+
+    Error/quality models: a bare model name in the args (e.g. --errhmm ERRHMM-ONT-HQ.model)
+    is looked up in the data/ folder installed with PBSIM3; a path is used as given.
+
+    PacBio: PBSIM3 simulates single-pass reads here (--pass-num 1). True HiFi needs multi-pass
+    simulation plus ccs, which this does not do; a high --accuracy-mean approximates it.
+*/
+process PBSIM3_SIMULATE {
+    tag "$meta.id"
+    label 'process_low'
+
+    conda "bioconda::pbsim3=3.0.5"
+    container 'community.wave.seqera.io/library/pbsim3:3.0.5--86541aa3eccd4c3c'
+
+    input:
+    tuple val(meta), path(fasta)
+    val n_reads
+
+    output:
+    tuple val(meta), path("${prefix}.fastq.gz"), emit: fastq
+    tuple val(meta), path("${prefix}.maf.gz"),   emit: maf
+    tuple val("${task.process}"), val('pbsim3'), val('3.0.5'), emit: versions_pbsim3, topic: versions
+
+    when:
+    task.ext.when == null || task.ext.when
+
+    script:
+    prefix = task.ext.prefix ?: "${meta.id}.synthetic"
+    // Bare model names -> the data/ folder shipped with PBSIM3
+    def args = (task.ext.args ?: '').replaceAll(/--(errhmm|qshmm)\s+([^\s\/]+)/, '--$1 \\${PBSIM_DATA}/$2')
+    def m = (args =~ /--length-mean\s+([0-9.]+)/)
+    def length_mean = m.find() ? m.group(1) : '9000'   // PBSIM3 default
+    def is_gz = fasta.name.endsWith('.gz')
+    def genome = is_gz ? fasta.baseName : fasta
+    """
+    PBSIM_DATA="\$(dirname "\$(command -v pbsim)")/../data"
+    ${is_gz ? "gzip -cd ${fasta} > ${genome}" : ''}
+
+    ref_len=\$(grep -v '^>' ${genome} | tr -d '\\n\\r ' | wc -c)
+    depth=\$(awk -v n=${n_reads} -v l=${length_mean} -v g=\$ref_len 'BEGIN { printf "%.6f", n * l / g }')
+
+    pbsim \\
+        --strategy wgs \\
+        --genome ${genome} \\
+        --depth \$depth \\
+        --pass-num 1 \\
+        --prefix sim \\
+        ${args}
+
+    cat sim_*.fq.gz  > ${prefix}.fastq.gz
+    cat sim_*.maf.gz > ${prefix}.maf.gz
+    """
+
+    stub:
+    prefix = task.ext.prefix ?: "${meta.id}.synthetic"
+    """
+    echo '' | gzip > ${prefix}.fastq.gz
+    echo '' | gzip > ${prefix}.maf.gz
+    """
+}
