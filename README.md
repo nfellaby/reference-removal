@@ -84,7 +84,9 @@ Default resources come from `conf/base.config`, capped at 4 CPUs, 10 GB and 240 
 The nf-core modules are not stored in this proposal folder. Install them once, from the pipeline root:
 
 ```bash
-pip install nf-core          # or: conda install -c bioconda nf-core
+# nf-core/tools 3.x needs Python 3.9 or later, so give it its own environment
+micromamba create -n nf-core -c conda-forge -c bioconda python=3.12 nf-core
+micromamba activate nf-core
 bash install_nfcore_components.sh
 ```
 
