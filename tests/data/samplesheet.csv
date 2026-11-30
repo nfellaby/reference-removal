@@ -1,0 +1,4 @@
+sample,platform,fastq_1,fastq_2
+tiny_pe,illumina,tests/data/tiny_r1.fastq.gz,tests/data/tiny_r2.fastq.gz
+tiny_se,illumina,tests/data/tiny_single.fastq.gz,
+tiny_ont,ont,tests/data/tiny_single.fastq.gz,
