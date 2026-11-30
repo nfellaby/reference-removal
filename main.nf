@@ -14,7 +14,7 @@
 ----------------------------------------------------------------------------------------
 */
 
-include { PIPELINE_INITIALISATION } from './subworkflows/utils_reference_removal'
+include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_reference_removal'
 include { REFERENCE_REMOVAL       } from './workflows/reference_removal'
 
 workflow {

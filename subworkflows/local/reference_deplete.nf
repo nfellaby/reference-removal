@@ -16,11 +16,11 @@
     (Deacon's default pair handling; samtools -f 12 keeps only pairs where both mates are unmapped).
 */
 
-include { DEACON_FILTER                          } from '../../../modules/nf-core/deacon/filter/main'
-include { DEACON_SEARCH                          } from '../../../modules/local/deacon_search'
-include { MINIMAP2_ALIGN                         } from '../../../modules/nf-core/minimap2/align/main'
-include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_KEPT    } from '../../../modules/nf-core/samtools/fastq/main'
-include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_REMOVED } from '../../../modules/nf-core/samtools/fastq/main'
+include { DEACON_FILTER                          } from '../../modules/nf-core/deacon/filter/main'
+include { DEACON_SEARCH                          } from '../../modules/local/deacon_search'
+include { MINIMAP2_ALIGN                         } from '../../modules/nf-core/minimap2/align/main'
+include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_KEPT    } from '../../modules/nf-core/samtools/fastq/main'
+include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_REMOVED } from '../../modules/nf-core/samtools/fastq/main'
 
 workflow REFERENCE_DEPLETE {
 

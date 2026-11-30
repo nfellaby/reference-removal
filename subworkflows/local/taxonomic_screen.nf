@@ -10,9 +10,9 @@
     so extraction can be skipped when no taxids are given and the DB can be a tarball.
 */
 
-include { UNTAR as UNTAR_KRAKEN2_DB     } from '../../../modules/nf-core/untar/main'
-include { KRAKEN2_KRAKEN2               } from '../../../modules/nf-core/kraken2/kraken2/main'
-include { KRAKENTOOLS_EXTRACTKRAKENREADS } from '../../../modules/nf-core/krakentools/extractkrakenreads/main'
+include { UNTAR as UNTAR_KRAKEN2_DB     } from '../../modules/nf-core/untar/main'
+include { KRAKEN2_KRAKEN2               } from '../../modules/nf-core/kraken2/kraken2/main'
+include { KRAKENTOOLS_EXTRACTKRAKENREADS } from '../../modules/nf-core/krakentools/extractkrakenreads/main'
 
 workflow TAXONOMIC_SCREEN {
 

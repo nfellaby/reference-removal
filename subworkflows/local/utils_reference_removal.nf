@@ -8,7 +8,7 @@
                 [ fastq_1, fastq_2 ]     (paired-end)
 */
 
-include { UTILS_NFSCHEMA_PLUGIN } from '../../nf-core/utils_nfschema_plugin'
+include { UTILS_NFSCHEMA_PLUGIN } from '../nf-core/utils_nfschema_plugin'
 include { samplesheetToList     } from 'plugin/nf-schema'
 
 workflow PIPELINE_INITIALISATION {

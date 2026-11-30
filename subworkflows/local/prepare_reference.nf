@@ -11,8 +11,8 @@
     every sample in the run uses the preset the .mmi was built with.
 */
 
-include { FIND_CONCATENATE } from '../../../modules/nf-core/find/concatenate/main'
-include { DEACON_INDEX     } from '../../../modules/nf-core/deacon/index/main'
+include { FIND_CONCATENATE } from '../../modules/nf-core/find/concatenate/main'
+include { DEACON_INDEX     } from '../../modules/nf-core/deacon/index/main'
 
 workflow PREPARE_REFERENCE {
 

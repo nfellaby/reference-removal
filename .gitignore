@@ -1,6 +1,25 @@
+# Nextflow runtime
 .nextflow*
+work/
+null/
+results*/
+pipeline_info/
+
+# nf-test
+.nf-test/
+.nf-test.log
+
+# Editors and temp files
 *.vscode
 *.swp
 *.log
 *.tmp
-.nf-test
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# NOTE: modules/nf-core/, subworkflows/nf-core/ and modules.json are deliberately
+# NOT ignored. nf-core pipelines commit them so `nextflow run nfellaby/reference-removal`
+# works straight from GitHub and module versions are pinned in modules.json.

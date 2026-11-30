@@ -2,7 +2,7 @@
 
 A Nextflow (DSL2) pipeline that removes reads derived from one or more **reference sequences** (spike-ins, internal controls, host) from metagenomic FASTQ data, and reports how much was removed and whether any reference signal is left.
 
-> **Status: design proposal.** This is a redesign of [nfellaby/reference-removal](https://github.com/nfellaby/reference-removal) for review. It has not been merged into the repository. The code passes `nextflow lint` and `-stub-run` tests, but it has **not yet been run on real data**. See [Status and known gaps](#status-and-known-gaps).
+> **Status: in development on `refactor/nf-core`.** This is the nf-core-based redesign of v2. The code passes `nextflow lint` and `-stub-run` tests, but it has **not yet been run on real data**. See [Status and known gaps](#status-and-known-gaps).
 
 ## Contents
 
@@ -75,20 +75,22 @@ Notes on the choices:
 - The [nf-schema](https://github.com/nextflow-io/nf-schema) plugin **3.0.0** (downloaded automatically by Nextflow on first run).
 - One of Docker, Singularity/Apptainer, or Conda/Mamba. Every process pins its own container or Conda environment.
 - [nf-core/tools](https://nf-co.re/docs/nf-core-tools) 3.3 or later, only to install the nf-core modules (see [Installation](#installation)).
-- For step 4: a Kraken2 database, normally [PlusPF](https://benlangmead.github.io/aws-indexes/k2) (directory or `.tar.gz`). PlusPF is roughly 77 GB and is loaded into memory, so `KRAKEN2_KRAKEN2` requests 96 GB by default.
+- For step 4: a Kraken2 database, normally [PlusPF](https://benlangmead.github.io/aws-indexes/k2) (directory or `.tar.gz`). PlusPF is roughly 77 GB and Kraken2 loads it into memory. `KRAKEN2_KRAKEN2` requests 48 GB by default (`conf/base.config`), so raise it for the full PlusPF or add `--memory-mapping` via `ext.args`.
 
 Default resources come from `conf/base.config`, capped at 4 CPUs, 10 GB and 240 h by `process.resourceLimits`. Raise the caps for real data (see [Profiles and configuration](#profiles-and-configuration)).
 
 ## Installation
 
-The nf-core modules are not stored in this proposal folder. Install them once, from the pipeline root:
+Install the nf-core modules once, from the pipeline root, then commit `modules/nf-core/`, `subworkflows/nf-core/` and `modules.json` so the pipeline runs straight from GitHub:
 
 ```bash
 # nf-core/tools 3.x needs Python 3.9 or later, so give it its own environment
-micromamba create -n nf-core -c conda-forge -c bioconda python=3.12 nf-core
+micromamba create -n nf-core -c conda-forge -c bioconda python=3.12 "nf-core>=3.3"
 micromamba activate nf-core
 bash install_nfcore_components.sh
 ```
+
+Do not install nf-core into an environment with an older Python (for example 3.6): conda then resolves an old nf-core/tools release that crashes on start-up with `TypeError: Can't instantiate abstract class NullFile`. The script checks for this and stops with a hint.
 
 The script installs these into `modules/nf-core/` and `subworkflows/nf-core/`:
 
@@ -387,14 +389,16 @@ Not yet done: a real (non-stub) run, nf-test tests for the new subworkflows, and
 main.nf                                   entry point: parameter checks, samplesheet, workflow
 workflows/reference_removal.nf            wires the steps together, builds the summary and MultiQC
 subworkflows/local/
-  utils_reference_removal/                parameter validation and samplesheet parsing
-  prepare_reference/                      concatenate FASTAs, build the Deacon index
-  read_qc/                                fastp, routed by platform
-  reference_deplete/                      Deacon, then minimap2 + samtools
-  taxonomic_screen/                       Kraken2 + KrakenTools
+  utils_reference_removal.nf              parameter validation and samplesheet parsing
+  prepare_reference.nf                    concatenate FASTAs, build the Deacon index
+  read_qc.nf                              fastp, routed by platform
+  reference_deplete.nf                    Deacon, then minimap2 + samtools
+  taxonomic_screen.nf                     Kraken2 + KrakenTools
+subworkflows/nf-core/                     installed by install_nfcore_components.sh
 modules/local/
-  deacon_search/                          Deacon in search mode (record of removed reads)
-  read_accounting/                        per-sample summary row
+  deacon_search.nf                        Deacon in search mode (record of removed reads)
+  read_accounting.nf                      per-sample summary row
+modules/nf-core/                          installed by install_nfcore_components.sh
 bin/summarise_removal.py                  builds the summary row
 conf/base.config                          resources and retry rules
 conf/modules.config                       per-tool arguments and publishing

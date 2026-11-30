@@ -10,7 +10,7 @@
     every sample in a run, and every run, gets the same filtering.
 */
 
-include { FASTP } from '../../../modules/nf-core/fastp/main'
+include { FASTP } from '../../modules/nf-core/fastp/main'
 
 workflow READ_QC {
 
