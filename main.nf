@@ -11,6 +11,7 @@
                 Kraken2 (reads assigned to --reference_taxids)
 
     --tools picks the steps, e.g. --tools deacon,minimap2,diamond,kraken2
+    --validate spikes synthetic reference reads into each sample and scores the steps
 
     Github : https://github.com/nfellaby/reference-removal
 ----------------------------------------------------------------------------------------
@@ -18,6 +19,7 @@
 
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_reference_removal'
 include { REFERENCE_REMOVAL       } from './workflows/reference_removal'
+include { VALIDATION              } from './workflows/validation'
 
 workflow {
 
@@ -34,10 +36,18 @@ workflow {
     //
     def tools = params.tools.toString().tokenize(',').collect { t -> t.trim().toLowerCase() }.unique()
 
-    REFERENCE_REMOVAL (
-        PIPELINE_INITIALISATION.out.samplesheet,
-        tools
-    )
+    if (params.validate) {
+        // Spike synthetic reference reads into each sample, run the chosen steps, score them
+        VALIDATION (
+            PIPELINE_INITIALISATION.out.samplesheet,
+            tools
+        )
+    } else {
+        REFERENCE_REMOVAL (
+            PIPELINE_INITIALISATION.out.samplesheet,
+            tools
+        )
+    }
 }
 
 

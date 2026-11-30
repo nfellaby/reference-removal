@@ -223,6 +223,50 @@
                 }
             }
         },
+        "validation_options": {
+            "title": "Validation mode",
+            "type": "object",
+            "description": "Spike synthetic reference reads into each sample, run the chosen steps, and report true/false positive/negative rates.",
+            "properties": {
+                "validate": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Run validation instead of a normal run: spike synthetic reads simulated from --reference into each sample and score each step"
+                },
+                "validation_spike_reads": {
+                    "type": "integer",
+                    "default": 10000,
+                    "minimum": 1,
+                    "description": "Synthetic reads per sample (read pairs for paired-end Illumina; approximate for long reads)"
+                },
+                "validation_read_length": {
+                    "type": "integer",
+                    "default": 150,
+                    "minimum": 30,
+                    "description": "Synthetic Illumina read length (wgsim)"
+                },
+                "validation_wgsim_args": {
+                    "type": "string",
+                    "default": "-e 0.002 -r 0.001 -R 0.15 -d 300 -s 50",
+                    "description": "Extra wgsim arguments for Illumina samples (error rate, mutation rate, insert size)"
+                },
+                "validation_pbsim_ont_args": {
+                    "type": "string",
+                    "default": "--method errhmm --errhmm ERRHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000",
+                    "description": "PBSIM3 arguments for ONT samples; a bare model name is taken from PBSIM3's data folder"
+                },
+                "validation_pbsim_pacbio_args": {
+                    "type": "string",
+                    "default": "--method errhmm --errhmm ERRHMM-SEQUEL.model --accuracy-mean 0.99 --length-mean 10000 --length-sd 3000",
+                    "description": "PBSIM3 arguments for PacBio samples; a bare model name is taken from PBSIM3's data folder"
+                },
+                "validation_seed": {
+                    "type": "integer",
+                    "default": 42,
+                    "description": "Random seed for read simulation"
+                }
+            }
+        },
         "generic_options": {
             "title": "Generic options",
             "type": "object",
@@ -275,6 +319,9 @@
         },
         {
             "$ref": "#/$defs/kraken2_options"
+        },
+        {
+            "$ref": "#/$defs/validation_options"
         },
         {
             "$ref": "#/$defs/generic_options"

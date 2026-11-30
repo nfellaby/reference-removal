@@ -27,6 +27,7 @@ modules=(
   samtools/fastq                                   # 3. split mapped / unmapped
   diamond/makedb diamond/blastx                    # 4. DIAMOND (blastx vs reference proteins)
   kraken2/kraken2 krakentools/extractkrakenreads   # 5. Kraken2 removal
+  wgsim                                            # validation: Illumina read simulation
   untar find/concatenate seqkit/stats multiqc      # utilities
 )
 for m in "${modules[@]}"; do nf-core modules install "$m"; done

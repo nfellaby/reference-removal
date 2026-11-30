@@ -1,0 +1,120 @@
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    VALIDATION  (--validate)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+    Measures how well the chosen --tools remove the reference, on the user's own samples:
+
+    reference FASTA ─> simulate reads ─┐   illumina: WGSIM (nf-core), SE uses read 1 only
+                       per sample      │   ont / pacbio: PBSIM3 (local)
+    sample (background) ───────────────┴─> VALIDATION_SPIKE (synthetic names get SYNREF_)
+        ─> REFERENCE_REMOVAL (QC + the chosen steps, exactly as a normal run)
+        ─> VALIDATION_COUNT  synthetic vs background reads at every stage
+        ─> VALIDATION_SUMMARY  TP / FP / TN / FN, sensitivity, specificity... per step and overall
+        ─> validation/validation_metrics.tsv
+
+    Truth: synthetic reads should be removed (positives); background reads should be kept
+    (negatives). Any reference reads already in the background sample therefore count as
+    false positives when removed, so use a sample known to be free of the reference.
+*/
+
+include { FIND_CONCATENATE as CONCAT_VALIDATION_REF } from '../modules/nf-core/find/concatenate/main'
+include { WGSIM                                     } from '../modules/nf-core/wgsim/main'
+include { PBSIM3_SIMULATE                           } from '../modules/local/pbsim3_simulate'
+include { VALIDATION_SPIKE                          } from '../modules/local/validation_spike'
+include { VALIDATION_COUNT                          } from '../modules/local/validation_count'
+include { VALIDATION_SUMMARY                        } from '../modules/local/validation_summary'
+include { REFERENCE_REMOVAL                         } from './reference_removal'
+
+workflow VALIDATION {
+
+    take:
+    ch_samplesheet   // channel: [ val(meta), [ reads ] ]  background samples
+    tools            // list:    selected tools, lower case
+
+    main:
+    //
+    // Reference to simulate from: the same --reference FASTA(s) the nucleotide steps use
+    //
+    def fastas = params.reference.toString().tokenize(',')
+        .collectMany { pattern -> files(pattern.trim(), checkIfExists: true) }
+        .sort { f -> f.name }
+    if (fastas.size() == 1) {
+        ch_ref = channel.value( fastas[0] )
+    } else {
+        CONCAT_VALIDATION_REF ( channel.of([ [ id: 'validation_reference' ], fastas ]) )
+        ch_ref = CONCAT_VALIDATION_REF.out.file_out.map { _meta, f -> f }.first()
+    }
+
+    //
+    // Simulate synthetic reference reads for each sample, matching its platform and layout
+    //
+    ch_sim_in = ch_samplesheet
+        .combine( ch_ref )
+        .map { meta, _reads, ref -> [ meta, ref ] }
+        .branch { meta, _ref ->
+            short_reads: !meta.long_read
+            long_reads:  true
+        }
+
+    WGSIM ( ch_sim_in.short_reads )
+    PBSIM3_SIMULATE ( ch_sim_in.long_reads, params.validation_spike_reads )
+
+    ch_synthetic = WGSIM.out.fastq
+        .map { meta, fq -> [ meta, [ fq ].flatten().sort { f -> f.name } ] }
+        .mix( PBSIM3_SIMULATE.out.fastq.map { meta, fq -> [ meta, [ fq ] ] } )
+
+    //
+    // Spike into the background sample. The spiked sample keeps the background's metadata
+    // (platform, layout) under a new id, so it runs through exactly the same steps.
+    //
+    VALIDATION_SPIKE ( ch_samplesheet.join( ch_synthetic ) )
+
+    ch_spiked = VALIDATION_SPIKE.out.reads.map { meta, reads ->
+        [ meta + [ id: "${meta.id}_spiked", background: meta.id ], [ reads ].flatten().sort { f -> f.name } ]
+    }
+
+    //
+    // Run the normal pipeline on the spiked samples
+    //
+    REFERENCE_REMOVAL ( ch_spiked, tools )
+
+    //
+    // Synthetic vs background counts at every stage, then metrics per sample
+    //
+    def removal_steps = [ 'deacon', 'minimap2', 'diamond', 'kraken2' ]
+    def stages = [ 'raw' ] + ( params.skip_qc ? [] : [ 'qc' ] ) + removal_steps.findAll { s -> s in tools }
+
+    VALIDATION_COUNT (
+        REFERENCE_REMOVAL.out.stage_reads.map { meta, stage, reads -> [ meta + [ stage: stage ], reads ] }
+    )
+
+    ch_counts = VALIDATION_COUNT.out.counts
+        .map { meta, tsv, names -> [ meta.id, meta.stage, tsv, names ] }
+        .groupTuple( size: stages.size() )
+        .map { id, stage_names, tsvs, names ->
+            // pipeline order, whatever order the counts finished in
+            def by_stage = [ stage_names, tsvs, names ].transpose().collectEntries { s, t, n -> [ (s): [ t, n ] ] }
+            [ id, stages, stages.collect { s -> by_stage[s][0] }, by_stage[stages[-1]][1] ]
+        }
+
+    ch_summary_in = ch_spiked
+        .map { meta, _reads -> [ meta.id, meta ] }
+        .join( ch_counts )
+        .map { _id, meta, stage_names, tsvs, final_names -> [ meta, stage_names, tsvs, final_names ] }
+
+    VALIDATION_SUMMARY ( ch_summary_in, tools.join(',') )
+
+    VALIDATION_SUMMARY.out.tsv
+        .map { _meta, tsv -> tsv }
+        .collectFile(
+            name: 'validation_metrics.tsv',
+            keepHeader: true,
+            skip: 1,
+            sort: true,
+            storeDir: "${params.outdir}/validation"
+        )
+
+    emit:
+    metrics = VALIDATION_SUMMARY.out.tsv
+}

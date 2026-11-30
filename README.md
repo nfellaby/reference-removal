@@ -20,6 +20,7 @@ You choose which steps run with `--tools`: any of `deacon`, `minimap2`, `diamond
 - [Usage examples](#usage-examples)
 - [Outputs](#outputs)
 - [The removal summary table](#the-removal-summary-table)
+- [Validation mode](#validation-mode)
 - [Profiles and configuration](#profiles-and-configuration)
 - [Testing](#testing)
 - [Repository layout](#repository-layout)
@@ -405,6 +406,84 @@ When minimap2 is the last step, single-end clean reads end in `_other.fastq.gz` 
 
 Missing values are written as `NA`.
 
+## Validation mode
+
+`--validate` measures how well the chosen `--tools` remove the reference **on your own samples**. Instead of a normal run, for each sample in the samplesheet it:
+
+1. **Simulates reads from `--reference`** that match the sample's platform and layout:
+   - Illumina: [wgsim](https://github.com/lh3/wgsim) (nf-core `wgsim`), `--validation_spike_reads` read pairs of `--validation_read_length` bp. Single-end samples use read 1 only.
+   - ONT and PacBio: [PBSIM3](https://github.com/yukiteruono/pbsim3) (local module, same container as v2), with the error model and accuracy set by `--validation_pbsim_ont_args` / `--validation_pbsim_pacbio_args`. PBSIM3 takes a depth rather than a read count, so the pipeline sets the depth to give about `--validation_spike_reads` reads.
+2. **Spikes them into the sample.** Synthetic read names get the prefix `SYNREF_`; that is how they are told apart later. The spiked sample is named `<sample>_spiked`.
+3. **Runs the normal pipeline** on the spiked sample: QC, then the steps in `--tools`, with exactly the same settings as a real run.
+4. **Counts synthetic and background reads after every stage**, and scores each step.
+
+Synthetic reads should be removed (positives) and background reads should be kept (negatives). For each removal step, among the reads entering it:
+
+| | removed | kept |
+|---|---|---|
+| **synthetic** (from the reference) | TP | FN |
+| **background** (your sample) | FP | TN |
+
+```bash
+nextflow run main.nf -profile docker \
+    --validate \
+    --input samplesheet.csv \
+    --reference tmv.fasta \
+    --tools deacon,minimap2,diamond,kraken2 \
+    --diamond_proteins tmv_proteins.faa \
+    --kraken2_db /db/k2_pluspf --reference_taxids 12242 \
+    --validation_spike_reads 20000 \
+    --outdir results_validation
+```
+
+Choosing samples and inputs:
+
+- **Use samples that do not contain the reference.** Every background read a step removes is counted as a false positive, so reference reads already in the sample make specificity look worse than it is.
+- **`--reference` is required**, even with prebuilt indexes, because reads are simulated from it. DIAMOND and Kraken2 do not use it, so check that `--diamond_proteins`/`--diamond_db` and `--reference_taxids` describe the same organism. Otherwise those steps will look like they miss reads.
+- **PacBio:** PBSIM3 simulates single-pass reads here. True HiFi needs multi-pass simulation plus `ccs`, which is not done; the default `--accuracy-mean 0.99` approximates HiFi accuracy.
+
+### Validation outputs
+
+```
+<outdir>/validation/
+├── validation_metrics.tsv                       all samples, one row per step (see below)
+├── <sample>/<sample>_spiked.missed_synthetic_reads.txt   synthetic reads that survived every step (FN)
+└── synthetic_reads/<sample>/                    the simulated reads (+ PBSIM3 .maf.gz alignments)
+```
+
+The normal outputs (`clean_reads/`, `summary/removal_summary.tsv`, ...) are also written, for the `<sample>_spiked` samples.
+
+`validation_metrics.tsv` columns:
+
+| Column | Meaning |
+|---|---|
+| `sample`, `platform`, `layout`, `tools` | The background sample and run settings. |
+| `step` | `qc`, each removal step that ran, then `overall` (all removal steps together, from the reads entering the first one to the final reads). |
+| `synthetic_in`, `background_in`, `synthetic_out`, `background_out` | Reads entering and leaving the step, by origin. Paired samples count both mates. |
+| `TP`, `FN`, `FP`, `TN` | As in the table above, for the reads entering that step. |
+| `sensitivity` | TP / (TP + FN): share of the reference reads the step removed. |
+| `specificity` | TN / (TN + FP): share of the sample's own reads the step kept. |
+| `precision` | TP / (TP + FP): share of removed reads that really were reference. |
+| `f1`, `accuracy` | The usual combinations of the above. |
+| `false_negative_rate`, `false_positive_rate` | FN / (TP + FN) and FP / (FP + TN). |
+| `share_of_synthetic_removed` | This step's share of all synthetic reads removed, showing what each step adds. |
+
+The `qc` row shows only the in/out counts: fastp is not a reference-removal step, so its losses are reported but left out of the confusion matrix. Each step is scored on the reads that reach it, so later steps are measured on the harder reads the earlier ones missed.
+
+`missed_synthetic_reads.txt` lists the surviving synthetic read names. For Illumina these encode where the read was simulated from (`<contig>_<start>_<end>_...`); for long reads, look the names up in the PBSIM3 `.maf.gz` file.
+
+### Validation parameters
+
+| Parameter | Default | Description |
+|---|---|---|
+| `--validate` | `false` | Run validation instead of a normal run. |
+| `--validation_spike_reads` | `10000` | Synthetic reads per sample (read pairs for paired-end Illumina; approximate for long reads). |
+| `--validation_read_length` | `150` | Synthetic Illumina read length. |
+| `--validation_wgsim_args` | `-e 0.002 -r 0.001 -R 0.15 -d 300 -s 50` | Extra wgsim arguments: base error rate, mutation rate, indel fraction, insert size and its SD. |
+| `--validation_pbsim_ont_args` | `--method errhmm --errhmm ERRHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000` | PBSIM3 arguments for ONT. A bare model name is taken from PBSIM3's bundled `data/` folder; a path is used as given. |
+| `--validation_pbsim_pacbio_args` | `--method errhmm --errhmm ERRHMM-SEQUEL.model --accuracy-mean 0.99 --length-mean 10000 --length-sd 3000` | PBSIM3 arguments for PacBio. |
+| `--validation_seed` | `42` | Random seed for both simulators. |
+
 ## Profiles and configuration
 
 | Profile | Effect |
@@ -444,6 +523,7 @@ What has been checked so far (Nextflow 25.10.2):
 - `nextflow lint` reports no errors.
 - `-stub-run` completes for the test profile, for multiple reference FASTAs, and for each `--tools` choice: `deacon`, `minimap2`, `diamond` (with `--diamond_db`), `kraken2`, `deacon,diamond,kraken2` listed out of order (with `--diamond_proteins`), all four, and `kraken2` with `--skip_qc`. An unknown tool name, `diamond` without a database and `kraken2` without `--reference_taxids` all stop the run with a clear message.
 - `bin/summarise_removal.py` was checked by hand against example seqkit and Kraken2 files.
+- `--validate` stub-runs with the default tools and with all four, and stops with a clear message without `--reference`. The spike-in and counting modules were run with real seqkit 2.13.0 (synthetic and background counts correct for single and paired samples), the PBSIM3 command line was checked with a stand-in `pbsim`, and `bin/validation_metrics.py` was checked by hand.
 - The `DIAMOND_REMOVE` read-ID matching was checked with seqkit 2.13.0: a hit on one mate removes both mates, `/1` and `/2` suffixes are handled, and a sample with no hits keeps every read.
 
 Not yet done: a real (non-stub) run, nf-test tests for the new subworkflows, and pytest tests for `summarise_removal.py`. The existing nf-test and pytest suites in the repository still need porting.
@@ -453,6 +533,7 @@ Not yet done: a real (non-stub) run, nf-test tests for the new subworkflows, and
 ```
 main.nf                                   entry point: parameter checks, samplesheet, workflow
 workflows/reference_removal.nf            wires the steps together, builds the summary and MultiQC
+workflows/validation.nf                   --validate: simulate, spike in, run, score
 subworkflows/local/
   utils_reference_removal.nf              parameter validation and samplesheet parsing
   prepare_reference.nf                    concatenate FASTAs, build the Deacon index and DIAMOND database
@@ -464,8 +545,13 @@ modules/local/
   deacon_search.nf                        Deacon in search mode (record of removed reads)
   diamond_remove.nf                       drop reads with a DIAMOND hit (both mates of a pair)
   read_accounting.nf                      per-sample summary row
+  pbsim3_simulate.nf                      validation: long-read simulation
+  validation_spike.nf                     validation: tag synthetic reads and spike them in
+  validation_count.nf                     validation: synthetic vs background counts per stage
+  validation_summary.nf                   validation: per-step metrics
 modules/nf-core/                          installed by install_nfcore_components.sh
 bin/summarise_removal.py                  builds the summary row
+bin/validation_metrics.py                 builds the validation metrics
 conf/base.config                          resources and retry rules
 conf/modules.config                       per-tool arguments and publishing
 conf/test.config                          test profile
@@ -490,14 +576,16 @@ tests/data/                               tiny test data
 | `untar` | Unpack a `.tar.gz` Kraken2 database |
 | `find/concatenate` | Combine reference FASTAs; join R1 and R2 into one DIAMOND query |
 | `seqkit/stats` | Read counts after every stage |
+| `wgsim` | Validation: Illumina read simulation |
 | `multiqc` | Report |
 | `utils_nfschema_plugin` (subworkflow) | Parameter validation and help |
 
-Three small local modules remain:
+Three small local modules remain for the normal run:
 
 - `DEACON_SEARCH` exists because nf-core `deacon/filter` always runs in deplete mode (`-d`). An upstream PR adding a mode input would let it go.
 - `DIAMOND_REMOVE` exists because nf-core `seqkit/grep` filters one file against one shared pattern file, so it cannot drop both mates of a pair using each sample's own hit list.
 - `READ_ACCOUNTING` builds the summary row.
+- Validation mode adds four: `PBSIM3_SIMULATE` (no nf-core PBSIM3 module exists), and `VALIDATION_SPIKE`, `VALIDATION_COUNT` and `VALIDATION_SUMMARY` for the spike-in and scoring.
 
 ## Status and known gaps
 
@@ -507,7 +595,7 @@ Three small local modules remain:
 - **DIAMOND query size.** For paired reads the nf-core blastx module decompresses the concatenated R1+R2 file before searching, which needs disk space of about the uncompressed read size.
 - **QC differences from Scylla.** The nf-core fastp module always adds `--detect_adapter_for_pe` for paired reads, which Scylla does not, and its fastp version (1.4.0) may differ from Scylla's container.
 - **Overlapping taxids.** If `--reference_taxids` lists a taxon and one of its ancestors, Kraken2 counts are added twice.
-- **Validation mode.** The v2 synthetic spike-in validation (pbsim3, dwgsim and the confusion-matrix report) is not part of this version. The plan is to rebuild it on the same `REFERENCE_DEPLETE` subworkflow, with the pbsim error model as a parameter instead of a site-specific path.
+- **Validation simulators.** Illumina reads now come from wgsim (nf-core) instead of v2's dwgsim. PacBio validation uses single-pass PBSIM3 reads as a stand-in for HiFi.
 
 ## Changes from v2
 
@@ -523,4 +611,4 @@ Three small local modules remain:
 | Resource caps | `check_max()` | `process.resourceLimits` |
 | Parameter checks | manual | `nextflow_schema.json` via nf-schema |
 | Summary | per-sample Deacon JSON | `removal_summary.tsv` across all stages |
-| Validation mode | included | deferred to a later phase |
+| Validation mode | separate PBSIM3/dwgsim workflow, site-specific model path | `--validate`: spikes wgsim/PBSIM3 reads into your own samples, runs the chosen `--tools`, reports TP/FP/TN/FN per step; models are parameters |

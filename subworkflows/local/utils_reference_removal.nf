@@ -80,6 +80,12 @@ def validateInputParameters() {
     if ('diamond' in tools && !params.diamond_db && !params.diamond_proteins) {
         error("diamond needs --diamond_db (.dmnd) or --diamond_proteins (protein FASTA of the reference).")
     }
+    if (params.validate && !params.reference) {
+        error("--validate simulates reads from the reference, so it needs --reference (the FASTA being removed), even when prebuilt indexes are given.")
+    }
+    if (params.validate && ('diamond' in tools || 'kraken2' in tools)) {
+        log.info("Validation: synthetic reads come from --reference. Make sure --diamond_proteins/--diamond_db and --reference_taxids describe the same organism, or diamond/kraken2 will look like they miss reads.")
+    }
     if ('kraken2' in tools && !params.kraken2_db) {
         error("kraken2 requires --kraken2_db (e.g. the PlusPF database, directory or .tar.gz).")
     }

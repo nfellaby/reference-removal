@@ -111,5 +111,6 @@ workflow REFERENCE_REMOVAL {
     }
 
     emit:
-    clean_reads = ch_clean_reads
+    clean_reads = ch_clean_reads   // [ meta, [ fastq ] ]
+    stage_reads = ch_stage_reads   // [ meta, stage, [ fastq ] ]  raw, qc and every removal step that ran
 }
