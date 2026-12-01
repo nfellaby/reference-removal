@@ -107,7 +107,7 @@ Notes on the choices:
 - For `diamond`: the reference organism's proteins, as a DIAMOND database or a protein FASTA.
 - For `kraken2`: a Kraken2 database, normally [PlusPF](https://benlangmead.github.io/aws-indexes/k2) (directory or `.tar.gz`). PlusPF is roughly 77 GB and Kraken2 loads it into memory. `KRAKEN2_KRAKEN2` requests 48 GB by default (`conf/base.config`), so raise it for the full PlusPF or add `--memory-mapping` via `ext.args`.
 
-Default resources come from `conf/base.config`, capped at 4 CPUs, 10 GB and 240 h by `process.resourceLimits`. Raise the caps for real data (see [Profiles and configuration](#profiles-and-configuration)).
+Default resources come from `conf/base.config`, capped at 16 CPUs, 128 GB and 240 h by `process.resourceLimits` (the nf-core defaults). Lower the caps to fit a smaller machine (see [Profiles and configuration](#profiles-and-configuration)). `MINIMAP2_ALIGN` asks for memory in proportion to the reference (about 4 bytes per base plus 6 GB) and retries twice with more memory if it is killed (exit 137).
 
 ## Installation
 

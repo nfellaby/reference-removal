@@ -48,7 +48,7 @@ curl -LO https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.
 
 Pass it with `--reference chm13v2.0.fa.gz`. Both FASTAs can be given (`--reference chm13v2.0.fa.gz,GCA_000001405.15_GRCh38_no_alt_analysis_set.fna.gz`) and are concatenated, but CHM13 alone is usually enough.
 
-**Resources.** By default minimap2 indexes the FASTA inside every alignment task. For a 3 Gb genome that takes several minutes and roughly 12 to 16 GB of RAM per task. The default resource cap is 10 GB, so raise it (see [Profiles and configuration](../README.md#profiles-and-configuration)):
+**Resources.** By default minimap2 indexes the FASTA inside every alignment task. For a 3 Gb genome that takes several minutes and roughly 12 to 18 GB of RAM per task. The pipeline sizes the minimap2 memory request from the reference automatically; if your machine or scheduler allows less, set limits explicitly (see [Profiles and configuration](../README.md#profiles-and-configuration)):
 
 ```groovy
 // human.config
