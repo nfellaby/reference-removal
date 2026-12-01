@@ -7,7 +7,8 @@
 
     reference FASTA ─> simulate reads ─┐   illumina: WGSIM (nf-core), SE uses read 1 only
                        (or reuse reads │   from --validation_synthetic_<platform>)
-                       per sample      │   ont / pacbio: PBSIM3 or Badread (local, --validation_simulator)
+                       once per        │   ont / pacbio: PBSIM3 or Badread (local, --validation_simulator)
+                       platform        │
     sample (background) ───────────────┴─> VALIDATION_SPIKE (synthetic names get SYNREF_)
         ─> REFERENCE_REMOVAL (QC + the chosen steps, exactly as a normal run)
         ─> VALIDATION_COUNT  synthetic vs background reads at every stage
@@ -85,11 +86,17 @@ workflow VALIDATION {
     }
 
     //
-    // Simulate synthetic reference reads for each remaining sample, matching its platform and layout
+    // Simulate once per platform and share the reads across that platform's samples.
+    // Illumina is always simulated as pairs; single-end samples use read 1 (VALIDATION_SPIKE).
+    // meta.id is the platform, so the reads are published to validation/synthetic_reads/<platform>/.
     //
     ch_sim_in = ch_samples.simulated
+        .map { meta, _reads -> meta.platform }
+        .unique()
         .combine( ch_ref )
-        .map { meta, _reads, ref -> [ meta, ref ] }
+        .map { platform, ref ->
+            [ [ id: platform, platform: platform, long_read: platform in [ 'ont', 'pacbio' ], single_end: false ], ref ]
+        }
         .branch { meta, _ref ->
             short_reads: !meta.long_read
             long_reads:  true
@@ -104,9 +111,14 @@ workflow VALIDATION {
         ch_long_synthetic = PBSIM3_SIMULATE.out.fastq
     }
 
-    ch_synthetic = WGSIM.out.fastq
-        .map { meta, fq -> [ meta, [ fq ].flatten().sort { f -> f.name } ] }
-        .mix( ch_long_synthetic.map { meta, fq -> [ meta, [ fq ] ] } )
+    ch_by_platform = WGSIM.out.fastq
+        .map { meta, fq -> [ meta.platform, [ fq ].flatten().sort { f -> f.name } ] }
+        .mix( ch_long_synthetic.map { meta, fq -> [ meta.platform, [ fq ] ] } )
+
+    ch_synthetic = ch_samples.simulated
+        .map { meta, _reads -> [ meta.platform, meta ] }
+        .combine( ch_by_platform, by: 0 )
+        .map { _platform, meta, fq -> [ meta, fq ] }
         .mix( ch_provided )
 
     //
