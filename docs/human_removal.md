@@ -125,6 +125,30 @@ Only reads that Kraken2 assigns to 9606 or below are removed. Reads it leaves un
 
 ## Putting it together
 
+### With the `human` profile
+
+`conf/human.config` sets all of this up. Put the downloads in one folder, keeping the file names used above:
+
+```
+refs/human/
+├── panhuman-1.k31w15.idx
+├── chm13v2.0.fa.gz
+└── k2_pluspf/            (unpacked PlusPF; optional)
+```
+
+Then:
+
+```bash
+nextflow run main.nf -profile human,docker \
+    --human_refs /shared/refs/human \
+    --input samplesheet.csv \
+    --outdir results_human
+```
+
+The profile runs `deacon,minimap2,kraken2` with `--reference_taxids 9606`, gives minimap2 24 GB and Kraken2 96 GB, and leaves `--save_removed_reads` off. Without `k2_pluspf/`, add `--tools deacon,minimap2`. Any setting can still be overridden on the command line, and `-c conf/human.config` works in place of `-profile human`.
+
+### By hand
+
 All four steps on a mixed Illumina and ONT run:
 
 ```bash

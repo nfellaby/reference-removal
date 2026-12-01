@@ -107,7 +107,7 @@ Notes on the choices:
 - For `diamond`: the reference organism's proteins, as a DIAMOND database or a protein FASTA.
 - For `kraken2`: a Kraken2 database, normally [PlusPF](https://benlangmead.github.io/aws-indexes/k2) (directory or `.tar.gz`). PlusPF is roughly 77 GB and Kraken2 loads it into memory. `KRAKEN2_KRAKEN2` requests 48 GB by default (`conf/base.config`), so raise it for the full PlusPF or add `--memory-mapping` via `ext.args`.
 
-Default resources come from `conf/base.config`, capped at 16 CPUs, 128 GB and 240 h by `process.resourceLimits` (the nf-core defaults). Lower the caps to fit a smaller machine (see [Profiles and configuration](#profiles-and-configuration)). `MINIMAP2_ALIGN` asks for memory in proportion to the reference (about 4 bytes per base plus 6 GB) and retries twice with more memory if it is killed (exit 137).
+Default resources come from `conf/base.config`, capped by `process.resourceLimits` at the CPUs and memory of the machine Nextflow runs on, and 240 h. On a cluster, set `resourceLimits` to your largest node or queue (see [Profiles and configuration](#profiles-and-configuration)). `MINIMAP2_ALIGN` asks for memory in proportion to the reference (about 4 bytes per base plus 6 GB) and retries twice with more memory if it is killed (exit 137).
 
 ## Installation
 
@@ -186,7 +186,7 @@ Rules the pipeline enforces:
 
 ## Input: reference(s)
 
-> **Removing human reads?** [docs/human_removal.md](docs/human_removal.md) lists the reference data for each step (the Deacon `panhuman-1` index, the CHM13 genome, the UniProt human proteome, the Kraken2 PlusPF database and taxid 9606), with download commands, resource settings and a full example command.
+> **Removing human reads?** Use `-profile human --human_refs <folder>` (`conf/human.config`). [docs/human_removal.md](docs/human_removal.md) lists the reference data for each step (the Deacon `panhuman-1` index, the CHM13 genome, the UniProt human proteome, the Kraken2 PlusPF database and taxid 9606), with download commands, resource settings and a full example command.
 
 `--reference` takes:
 
@@ -494,6 +494,7 @@ The `qc` row shows only the in/out counts: fastp is not a reference-removal step
 | `conda`, `mamba` | Use per-process Conda environments. |
 | `slurm` | Submit jobs to SLURM. |
 | `test` | Tiny bundled dataset (see [Testing](#testing)). |
+| `human` | Human read removal with the references in `--human_refs` (see [docs/human_removal.md](docs/human_removal.md)). |
 | `debug` | Keep work directories and print the host name per task. |
 
 Resources use the standard nf-core labels (`process_single`, `process_low`, `process_medium`, `process_high`) in `conf/base.config`. Failed tasks with exit codes 104, 130 to 145 or 175 are retried once with more resources. Override caps or individual processes in a custom config passed with `-c`:

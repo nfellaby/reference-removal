@@ -91,6 +91,11 @@
                     "description": "Protein FASTA of the reference to build a DIAMOND database from (if no --diamond_db)",
                     "format": "file-path",
                     "exists": true
+                },
+                "human_refs": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "description": "Folder of human reference files used by -profile human (see conf/human.config and docs/human_removal.md)"
                 }
             }
         },
