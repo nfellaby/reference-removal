@@ -414,8 +414,9 @@ Missing values are written as `NA`.
 
 1. **Simulates reads from `--reference`** that match the sample's platform and layout:
    - Illumina: [wgsim](https://github.com/lh3/wgsim) (nf-core `wgsim`), `--validation_spike_reads` read pairs of `--validation_read_length` bp. Single-end samples use read 1 only.
-   - ONT and PacBio: [PBSIM3](https://github.com/yukiteruono/pbsim3) (local module, same container as v2), with the error model and accuracy set by `--validation_pbsim_ont_args` / `--validation_pbsim_pacbio_args`. PBSIM3 takes a depth rather than a read count, so the pipeline sets the depth to give about `--validation_spike_reads` reads.
+   - ONT and PacBio: [PBSIM3](https://github.com/yukiteruono/pbsim3) (local module, same container as v2), with the error model and accuracy set by `--validation_pbsim_ont_args` / `--validation_pbsim_pacbio_args`. PBSIM3 takes a depth rather than a read count, so the pipeline sets the depth to give about `--validation_spike_reads` reads. A `--depth` in the args is used as given instead. The pipeline sets `--strategy wgs`, `--genome`, `--pass-num 1` and `--prefix` itself, so leave those out.
    - ONT and PacBio with `--validation_simulator badread`: [Badread](https://github.com/rrwick/Badread) (local module) instead, set by `--validation_badread_ont_args` / `--validation_badread_pacbio_args`. These default to 5x coverage of the reference (`--quantity 5x`) rather than a read count. Badread writes realistic per-base qualities, so its reads need no quality rewrite. It is single-threaded and slow, so on a large reference such as a whole human genome, lower `--quantity` or give an absolute amount (for example `--quantity 50M`).
+   - Reusing reads: give pre-made synthetic reads with `--validation_synthetic_illumina 'R1.fastq.gz,R2.fastq.gz'`, `--validation_synthetic_ont reads.fastq.gz` or `--validation_synthetic_pacbio reads.fastq.gz`, and that platform's samples skip simulation. Single-end Illumina samples use R1 only. Reads are simulated once per platform and shared by every sample on that platform. Each run publishes them, untagged, to `validation/synthetic_reads/<platform>/` (`illumina.synthetic_R1.fastq`/`_R2.fastq`, `ont.synthetic.fastq.gz`, `pacbio.synthetic.fastq.gz`), so those files can be passed straight back in. Platforms without pre-made reads are still simulated from `--reference`, and if every platform in the samplesheet has pre-made reads, `--reference` is only needed by the removal steps themselves. Give R1 and R2 file names that sort in that order (`_R1`/`_R2`, `_1`/`_2`), and different file names.
 2. **Spikes them into the sample.** Synthetic read names get the prefix `SYNREF_`; that is how they are told apart later. The spiked sample is named `<sample>_spiked`.
 3. **Runs the normal pipeline** on the spiked sample: QC, then the steps in `--tools`, with exactly the same settings as a real run.
 4. **Counts synthetic and background reads after every stage**, and scores each step.
@@ -451,7 +452,7 @@ Choosing samples and inputs:
 <outdir>/validation/
 ├── validation_metrics.tsv                       all samples, one row per step (see below)
 ├── <sample>/<sample>_spiked.missed_synthetic_reads.txt   synthetic reads that survived every step (FN)
-└── synthetic_reads/<sample>/                    the simulated reads (+ PBSIM3 .maf.gz alignments)
+└── synthetic_reads/<platform>/                  the simulated reads, one set per platform (+ PBSIM3 .maf.gz alignments)
 ```
 
 The normal outputs (`clean_reads/`, `summary/removal_summary.tsv`, ...) are also written, for the `<sample>_spiked` samples.
@@ -489,6 +490,9 @@ The `qc` row shows only the in/out counts: fastp is not a reference-removal step
 | `--validation_badread_ont_args` | `--quantity 5x --error_model nanopore2023 --qscore_model nanopore2023 --identity 95,99,2.5 --length 5000,3000` | Badread arguments for ONT. Without `--quantity`, the pipeline simulates about `--validation_spike_reads` reads. |
 | `--validation_badread_pacbio_args` | `--quantity 5x --error_model pacbio2021 --qscore_model pacbio2021 --identity 30,3 --length 10000,3000` | Badread arguments for PacBio. |
 | `--validation_errhmm_quality` | `20` | Phred quality given to every base of PBSIM3 `errhmm` reads, which PBSIM3 writes as Q0. |
+| `--validation_synthetic_illumina` | – | Pre-made synthetic Illumina reads, `'R1,R2'`, spiked in instead of simulating. |
+| `--validation_synthetic_ont` | – | Pre-made synthetic ONT FASTQ, spiked in instead of simulating. |
+| `--validation_synthetic_pacbio` | – | Pre-made synthetic PacBio FASTQ, spiked in instead of simulating. |
 | `--validation_seed` | `42` | Random seed for all simulators. |
 
 PBSIM3's error models (`--method errhmm`) write every base quality as `!` (Q0), so fastp's `--qualified_quality_phred 10` filter would remove every synthetic long read before any removal step runs. Validation therefore gives errhmm reads a fixed quality (`--validation_errhmm_quality`, Q20 by default) on every base. The simulated errors are unchanged; only the quality line is rewritten. With `--method qshmm` the simulated qualities are kept as they are.
