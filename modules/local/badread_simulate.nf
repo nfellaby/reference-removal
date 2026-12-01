@@ -3,7 +3,7 @@
     the alternative to PBSIM3 chosen with --validation_simulator badread. There is no nf-core
     Badread module, so this one is local (biocontainers image).
 
-    Amount: task.ext.args should carry --quantity (default 10x of the reference). If it does
+    Amount: task.ext.args should carry --quantity (default 5x of the reference). If it does
     not, --quantity is set to n_reads x the mean of --length (Badread default 15000), so about
     n_reads reads are simulated.
 
@@ -12,7 +12,7 @@
     records where it came from (contig, strand, start-end), which ends up in
     missed_synthetic_reads.txt.
 
-    Badread is single-threaded and slow: a 10x depth of a large reference (e.g. a whole human
+    Badread is single-threaded and slow: a 5x depth of a large reference (e.g. a whole human
     genome) is a lot of reads. Lower --quantity, or give an absolute amount (e.g. 50M), there.
 */
 process BADREAD_SIMULATE {

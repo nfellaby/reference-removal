@@ -415,7 +415,7 @@ Missing values are written as `NA`.
 1. **Simulates reads from `--reference`** that match the sample's platform and layout:
    - Illumina: [wgsim](https://github.com/lh3/wgsim) (nf-core `wgsim`), `--validation_spike_reads` read pairs of `--validation_read_length` bp. Single-end samples use read 1 only.
    - ONT and PacBio: [PBSIM3](https://github.com/yukiteruono/pbsim3) (local module, same container as v2), with the error model and accuracy set by `--validation_pbsim_ont_args` / `--validation_pbsim_pacbio_args`. PBSIM3 takes a depth rather than a read count, so the pipeline sets the depth to give about `--validation_spike_reads` reads.
-   - ONT and PacBio with `--validation_simulator badread`: [Badread](https://github.com/rrwick/Badread) (local module) instead, set by `--validation_badread_ont_args` / `--validation_badread_pacbio_args`. These default to 10x coverage of the reference (`--quantity 10x`) rather than a read count. Badread writes realistic per-base qualities, so its reads need no quality rewrite. It is single-threaded and slow, so on a large reference such as a whole human genome, lower `--quantity` or give an absolute amount (for example `--quantity 50M`).
+   - ONT and PacBio with `--validation_simulator badread`: [Badread](https://github.com/rrwick/Badread) (local module) instead, set by `--validation_badread_ont_args` / `--validation_badread_pacbio_args`. These default to 5x coverage of the reference (`--quantity 5x`) rather than a read count. Badread writes realistic per-base qualities, so its reads need no quality rewrite. It is single-threaded and slow, so on a large reference such as a whole human genome, lower `--quantity` or give an absolute amount (for example `--quantity 50M`).
 2. **Spikes them into the sample.** Synthetic read names get the prefix `SYNREF_`; that is how they are told apart later. The spiked sample is named `<sample>_spiked`.
 3. **Runs the normal pipeline** on the spiked sample: QC, then the steps in `--tools`, with exactly the same settings as a real run.
 4. **Counts synthetic and background reads after every stage**, and scores each step.
@@ -486,8 +486,8 @@ The `qc` row shows only the in/out counts: fastp is not a reference-removal step
 | `--validation_simulator` | `pbsim3` | Long-read simulator for ONT and PacBio samples: `pbsim3` or `badread`. |
 | `--validation_pbsim_ont_args` | `--method errhmm --errhmm ERRHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000` | PBSIM3 arguments for ONT. A bare model name is taken from PBSIM3's bundled `data/` folder; a path is used as given. |
 | `--validation_pbsim_pacbio_args` | `--method errhmm --errhmm ERRHMM-SEQUEL.model --accuracy-mean 0.99 --length-mean 10000 --length-sd 3000` | PBSIM3 arguments for PacBio. |
-| `--validation_badread_ont_args` | `--quantity 10x --error_model nanopore2023 --qscore_model nanopore2023 --identity 95,99,2.5 --length 5000,3000` | Badread arguments for ONT. Without `--quantity`, the pipeline simulates about `--validation_spike_reads` reads. |
-| `--validation_badread_pacbio_args` | `--quantity 10x --error_model pacbio2021 --qscore_model pacbio2021 --identity 30,3 --length 10000,3000` | Badread arguments for PacBio. |
+| `--validation_badread_ont_args` | `--quantity 5x --error_model nanopore2023 --qscore_model nanopore2023 --identity 95,99,2.5 --length 5000,3000` | Badread arguments for ONT. Without `--quantity`, the pipeline simulates about `--validation_spike_reads` reads. |
+| `--validation_badread_pacbio_args` | `--quantity 5x --error_model pacbio2021 --qscore_model pacbio2021 --identity 30,3 --length 10000,3000` | Badread arguments for PacBio. |
 | `--validation_errhmm_quality` | `20` | Phred quality given to every base of PBSIM3 `errhmm` reads, which PBSIM3 writes as Q0. |
 | `--validation_seed` | `42` | Random seed for all simulators. |
 

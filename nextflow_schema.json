@@ -258,12 +258,12 @@
                 },
                 "validation_badread_ont_args": {
                     "type": "string",
-                    "default": "--quantity 10x --error_model nanopore2023 --qscore_model nanopore2023 --identity 95,99,2.5 --length 5000,3000",
+                    "default": "--quantity 5x --error_model nanopore2023 --qscore_model nanopore2023 --identity 95,99,2.5 --length 5000,3000",
                     "description": "Badread arguments for ONT samples (with --validation_simulator badread)"
                 },
                 "validation_badread_pacbio_args": {
                     "type": "string",
-                    "default": "--quantity 10x --error_model pacbio2021 --qscore_model pacbio2021 --identity 30,3 --length 10000,3000",
+                    "default": "--quantity 5x --error_model pacbio2021 --qscore_model pacbio2021 --identity 30,3 --length 10000,3000",
                     "description": "Badread arguments for PacBio samples (with --validation_simulator badread)"
                 },
                 "validation_pbsim_ont_args": {
