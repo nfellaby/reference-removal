@@ -283,6 +283,22 @@
                     "maximum": 60,
                     "description": "Phred quality written to every base of PBSIM3 errhmm reads (PBSIM3 writes Q0, which fastp would filter out)"
                 },
+                "validation_synthetic_illumina": {
+                    "type": "string",
+                    "description": "Pre-made synthetic Illumina reads to spike in instead of simulating: 'R1.fastq.gz,R2.fastq.gz' (single-end samples use R1)"
+                },
+                "validation_synthetic_ont": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Pre-made synthetic ONT FASTQ to spike in instead of simulating"
+                },
+                "validation_synthetic_pacbio": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "description": "Pre-made synthetic PacBio FASTQ to spike in instead of simulating"
+                },
                 "validation_seed": {
                     "type": "integer",
                     "default": 42,
