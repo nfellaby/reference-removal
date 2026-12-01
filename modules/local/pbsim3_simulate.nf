@@ -6,8 +6,13 @@
     length:  depth = n_reads x --length-mean / reference length. The read count is
     therefore approximate.
 
-    Error/quality models: a bare model name in the args (e.g. --qshmm QSHMM-ONT-HQ.model)
+    Error/quality models: a bare model name in the args (e.g. --errhmm ERRHMM-ONT-HQ.model)
     is looked up in the data/ folder installed with PBSIM3; a path is used as given.
+
+    Qualities: with --method errhmm PBSIM3 writes every base quality as '!' (Q0), and fastp
+    (--qualified_quality_phred 10) would then drop every synthetic read. So errhmm reads get a
+    fixed quality, task.ext.args2 (Phred, from --validation_errhmm_quality), on every base.
+    The errors themselves still come from the error model. qshmm reads are left as simulated.
 
     PacBio: PBSIM3 simulates single-pass reads here (--pass-num 1). True HiFi needs multi-pass
     simulation plus ccs, which this does not do; a high --accuracy-mean approximates it.
@@ -37,6 +42,7 @@ process PBSIM3_SIMULATE {
     def args = (task.ext.args ?: '').replaceAll(/--(errhmm|qshmm)\s+([^\s\/]+)/, '--$1 \\${PBSIM_DATA}/$2')
     def m = (args =~ /--length-mean\s+([0-9.]+)/)
     def length_mean = m.find() ? m.group(1) : '9000'   // PBSIM3 default
+    def errhmm_qual = (args =~ /--method\s+errhmm/).find() ? task.ext.args2 : null
     def is_gz = fasta.name.endsWith('.gz')
     def genome = is_gz ? fasta.baseName : fasta
     """
@@ -54,7 +60,9 @@ process PBSIM3_SIMULATE {
         --prefix sim \\
         ${args}
 
-    cat sim_*.fq.gz  > ${prefix}.fastq.gz
+    ${errhmm_qual != null
+        ? "gzip -cd sim_*.fq.gz | awk -v qn=${errhmm_qual} 'BEGIN { Q = sprintf(\"%c\", qn + 33) } NR % 4 == 0 { n = length(\$0); while (length(Q) < n) Q = Q Q; \$0 = substr(Q, 1, n) } { print }' | gzip > ${prefix}.fastq.gz"
+        : "cat sim_*.fq.gz > ${prefix}.fastq.gz"}
     cat sim_*.maf.gz > ${prefix}.maf.gz
     """
 
