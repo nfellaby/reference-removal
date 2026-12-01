@@ -91,6 +91,12 @@
                     "description": "Protein FASTA of the reference to build a DIAMOND database from (if no --diamond_db)",
                     "format": "file-path",
                     "exists": true
+                },
+                "bowtie2_index": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "exists": true,
+                    "description": "Prebuilt bowtie2 index folder (*.bt2 / *.bt2l), used for paired-end Illumina in the minimap2 step; built from --reference if not given"
                 }
             }
         },
@@ -153,7 +159,7 @@
             }
         },
         "alignment_options": {
-            "title": "minimap2 step",
+            "title": "minimap2 step (bowtie2 for paired-end Illumina)",
             "type": "object",
             "properties": {
                 "pacbio_preset": {
@@ -172,7 +178,12 @@
                 },
                 "minimap2_args": {
                     "type": "string",
-                    "description": "Extra minimap2 arguments (all platforms; preset is set from the platform column)"
+                    "description": "Extra minimap2 arguments (single-end Illumina, ONT, PacBio; the preset is set from the platform column)"
+                },
+                "bowtie2_args": {
+                    "type": "string",
+                    "default": "--sensitive",
+                    "description": "bowtie2 arguments for paired-end Illumina (end-to-end mode; e.g. --very-sensitive)"
                 }
             }
         },

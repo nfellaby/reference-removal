@@ -10,6 +10,9 @@
               DEACON_SEARCH (local, search mode)      -> optional record of what was removed
 
     minimap2  Nucleotide alignment, for divergent reads that share too few minimizers.
+              Paired-end Illumina is aligned with BOWTIE2_ALIGN instead (end-to-end, pairs
+              aligned as pairs); every other sample uses minimap2. The step is still called
+              'minimap2' in --tools and in the summary table.
               MINIMAP2_ALIGN for every platform, preset from meta.platform:
               illumina -x sr (pairs aligned as pairs), ont -x map-ont, pacbio -x map-hifi.
               Output is name-sorted (samtools sort -n) so samtools fastq keeps mates together.
@@ -32,6 +35,8 @@
 include { DEACON_FILTER                            } from '../../modules/nf-core/deacon/filter/main'
 include { DEACON_SEARCH                            } from '../../modules/local/deacon_search'
 include { MINIMAP2_ALIGN                           } from '../../modules/nf-core/minimap2/align/main'
+include { BOWTIE2_BUILD                            } from '../../modules/nf-core/bowtie2/build/main'
+include { BOWTIE2_ALIGN                            } from '../../modules/nf-core/bowtie2/align/main'
 include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_KEPT    } from '../../modules/nf-core/samtools/fastq/main'
 include { SAMTOOLS_FASTQ as SAMTOOLS_FASTQ_REMOVED } from '../../modules/nf-core/samtools/fastq/main'
 include { FIND_CONCATENATE as CONCAT_DIAMOND_QUERY } from '../../modules/nf-core/find/concatenate/main'
@@ -45,6 +50,7 @@ workflow REFERENCE_DEPLETE {
     ch_reads          // channel: [ val(meta), [ reads ] ]
     ch_deacon_index   // value:   [ val(meta), idx ]          (empty unless deacon is selected)
     ch_minimap2_ref   // value:   [ val(meta), fasta | mmi ]  (empty unless minimap2 is selected)
+    ch_fasta          // value:   [ val(meta), fasta ]        (to build a bowtie2 index; may be empty)
     ch_diamond_db     // value:   [ val(meta), dmnd ]         (empty unless diamond is selected)
     tools             // list:    selected tools, lower case
 
@@ -78,16 +84,37 @@ workflow REFERENCE_DEPLETE {
 
     // ---------------------------------------------------------------- minimap2
     if ('minimap2' in tools) {
-        // minimap2: reads, reference, bam_format, bam_index_extension, cigar_paf_format, cigar_bam
+        ch_align_in = ch_current.branch { meta, _reads ->
+            bowtie2:  meta.platform == 'illumina' && !meta.single_end
+            minimap2: true
+        }
+
+        // minimap2 (single-end Illumina, ONT, PacBio):
+        //   reads, reference, bam_format, bam_index_extension, cigar_paf_format, cigar_bam
         MINIMAP2_ALIGN (
-            ch_current.map { meta, reads -> [ meta, meta.single_end ? reads[0] : reads ] },
+            ch_align_in.minimap2.map { meta, reads -> [ meta, meta.single_end ? reads[0] : reads ] },
             ch_minimap2_ref,
             true,
             '',
             false,
             false
         )
-        ch_bam = MINIMAP2_ALIGN.out.bam
+
+        // bowtie2 (paired-end Illumina). Prebuilt --bowtie2_index, or built once from the
+        // reference FASTA, and only if the run has a paired-end Illumina sample.
+        if (params.bowtie2_index) {
+            ch_bowtie2_index = channel.value([ [ id: params.reference_name ?: 'reference' ], file(params.bowtie2_index, checkIfExists: true) ])
+        } else {
+            BOWTIE2_BUILD (
+                ch_fasta.combine( ch_align_in.bowtie2.first() ).map { meta, fasta, _m, _r -> [ meta, fasta ] }
+            )
+            ch_bowtie2_index = BOWTIE2_BUILD.out.index.first()
+        }
+        // align: reads, index, fasta (CRAM only), save_unaligned, sort_bam.
+        // Unsorted output keeps mates next to each other for samtools fastq.
+        BOWTIE2_ALIGN ( ch_align_in.bowtie2, ch_bowtie2_index, [ [:], [] ], false, false )
+
+        ch_bam = MINIMAP2_ALIGN.out.bam.mix( BOWTIE2_ALIGN.out.bam )
 
         // Kept = unmapped (flags set in conf/modules.config per single/paired).
         // samtools writes unflagged (single-end) reads to READ_OTHER (-0), paired mates to -1/-2.

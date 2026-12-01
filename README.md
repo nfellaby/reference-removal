@@ -79,7 +79,7 @@ Rules:
 | 1 | QC | `fastp` | fastp defaults + `--low_complexity_filter` | `--disable_adapter_trimming --low_complexity_filter --qualified_quality_phred 10` |
 | `deacon` | Deacon depletion | `deacon/filter` | deplete mode, `--abs-threshold 2 --rel-threshold 0.01` | same |
 | `deacon` | Deacon removed reads (optional) | local `DEACON_SEARCH` | search mode, keeps what Deacon removed | same |
-| `minimap2` | Alignment | `minimap2/align` | `-x sr`, mates aligned as pairs | `-x map-ont` (ONT) or `-x map-hifi` (PacBio) |
+| `minimap2` | Alignment | `bowtie2/build`, `bowtie2/align` (paired-end Illumina); `minimap2/align` (everything else) | paired-end: bowtie2 `--sensitive`, end-to-end, mates aligned as pairs; single-end: minimap2 `-x sr` | `-x map-ont` (ONT) or `-x map-hifi` (PacBio) |
 | `minimap2` | Keep unmapped | `samtools/fastq` | `-f 12 -F 2304`: only pairs where **both** mates are unmapped | `-f 4 -F 2304` |
 | `minimap2` | Aligned removed reads (optional) | `samtools/fastq` | `-G 12 -F 2304` | `-F 2308` |
 | `diamond` | Build the query | `find/concatenate` | R1 and R2 concatenated into one query file | reads used as they are |
@@ -95,7 +95,7 @@ Notes on the choices:
 - **QC matches mSCAPE/Scylla.** The fastp arguments are taken from [artic-network/scylla](https://github.com/artic-network/scylla) `modules/preprocess.nf` (commit `45741e1`). Both argument strings are parameters, so they can be changed per run.
 - **Paired-end rule.** A pair is removed if *either* mate is assigned to the reference, in every removal step: Deacon (its default), minimap2 and DIAMOND. Kraken2 classifies the pair as one fragment, so both mates go together there too.
 - **DIAMOND needs proteins.** It does not use `--reference`. Give a prebuilt `--diamond_db` (`.dmnd`), or a protein FASTA of the reference with `--diamond_proteins` and the pipeline builds the database. A read with any hit passing `--diamond_args` is removed. Read IDs are matched with any `/1` or `/2` suffix dropped, so both mates go together.
-- **One aligner.** minimap2 is used for every platform; the preset is chosen from `platform`. Its BAM output is name-sorted (`samtools sort -n`) so `samtools fastq` keeps mates together.
+- **Aligners.** Paired-end Illumina is aligned with bowtie2 (index from `--bowtie2_index`, or built once from `--reference` if the run has paired-end Illumina samples). Everything else uses minimap2, with the preset chosen from `platform`; its BAM is name-sorted (`samtools sort -n`). bowtie2's output keeps input order, so mates stay together for `samtools fastq` either way. The step is still called `minimap2` in `--tools` and in the summary table.
 - **Secondary and supplementary alignments** are never written to FASTQ (`-F 2304`).
 
 ## Requirements
@@ -125,7 +125,7 @@ Do not install nf-core into an environment with an older Python (for example 3.6
 The script installs these into `modules/nf-core/` and `subworkflows/nf-core/`:
 
 ```
-modules:      fastp  deacon/index  deacon/filter  minimap2/align  samtools/fastq
+modules:      fastp  deacon/index  deacon/filter  minimap2/align  bowtie2/build  bowtie2/align  samtools/fastq
               diamond/makedb  diamond/blastx
               kraken2/kraken2  krakentools/extractkrakenreads
               untar  find/concatenate  seqkit/stats  multiqc
@@ -233,6 +233,7 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 | `--reference_name` | `reference` | Name for the combined reference and its indexes. |
 | `--deacon_index` | `null` | Prebuilt Deacon index (`.idx`). |
 | `--minimap2_index` | `null` | Prebuilt minimap2 index (`.mmi`); see the preset caveat above. |
+| `--bowtie2_index` | `null` | Prebuilt bowtie2 index folder (`*.bt2`), for paired-end Illumina. Built from `--reference` if not given. |
 | `--diamond_db` | `null` | Prebuilt DIAMOND database (`.dmnd`) of reference proteins. |
 | `--diamond_proteins` | `null` | Protein FASTA of the reference, to build the DIAMOND database from. |
 
@@ -259,7 +260,8 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 
 | Parameter | Default | Description |
 |---|---|---|
-| `--minimap2_args` | `null` | Extra minimap2 arguments for every platform (the preset is set automatically). |
+| `--minimap2_args` | `null` | Extra minimap2 arguments for single-end Illumina, ONT and PacBio (the preset is set automatically). |
+| `--bowtie2_args` | `--sensitive` | bowtie2 arguments for paired-end Illumina (end-to-end; e.g. `--very-sensitive`). |
 | `--pacbio_preset` | `map-hifi` | minimap2 preset for PacBio reads: `map-hifi` or `map-pb` (CLR). |
 | `--save_removed_reads` | `false` | Publish the reads each removal step removed (Deacon, minimap2, DIAMOND, Kraken2) to `removed_reads/`. |
 
@@ -571,7 +573,8 @@ tests/data/                               tiny test data
 |---|---|
 | `fastp` | QC, all platforms |
 | `deacon/index`, `deacon/filter` | `deacon` step |
-| `minimap2/align` | `minimap2` step |
+| `minimap2/align` | `minimap2` step (all but paired-end Illumina) |
+| `bowtie2/build`, `bowtie2/align` | `minimap2` step, paired-end Illumina |
 | `samtools/fastq` | `minimap2` step: split unmapped (kept) from mapped (removed) |
 | `diamond/makedb`, `diamond/blastx` | `diamond` step |
 | `kraken2/kraken2`, `krakentools/extractkrakenreads` | `kraken2` step: classify, then split kept and removed reads |

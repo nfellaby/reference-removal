@@ -33,6 +33,8 @@ workflow PIPELINE_INITIALISATION {
 
     validateInputParameters()
 
+    def tools = params.tools.toString().tokenize(',').collect { t -> t.trim().toLowerCase() }
+
     ch_samplesheet = channel
         .fromList( samplesheetToList(input, "${projectDir}/assets/schema_input.json") )
         .map { sample, platform, fastq_1, fastq_2 ->
@@ -40,6 +42,9 @@ workflow PIPELINE_INITIALISATION {
             def long_read  = platform in ['ont', 'pacbio']
             if (long_read && !single_end) {
                 error("Sample '${sample}': long-read platform '${platform}' cannot have a fastq_2.")
+            }
+            if (platform == 'illumina' && !single_end && 'minimap2' in tools && !params.reference && !params.bowtie2_index) {
+                error("Sample '${sample}': paired-end Illumina is aligned with bowtie2, which needs --reference or --bowtie2_index.")
             }
             def meta = [ id: sample, platform: platform, single_end: single_end, long_read: long_read ]
             [ meta, single_end ? [ fastq_1 ] : [ fastq_1, fastq_2 ] ]

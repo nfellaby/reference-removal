@@ -47,6 +47,7 @@ workflow REFERENCE_REMOVAL {
         READ_QC.out.reads,
         PREPARE_REFERENCE.out.deacon_index,
         PREPARE_REFERENCE.out.minimap2_ref,
+        PREPARE_REFERENCE.out.fasta,
         PREPARE_REFERENCE.out.diamond_db,
         tools
     )

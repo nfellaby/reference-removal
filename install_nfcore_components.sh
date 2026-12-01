@@ -23,7 +23,8 @@ fi
 modules=(
   fastp                                            # 1. QC (all platforms, Scylla settings)
   deacon/index deacon/filter                       # 2. Deacon
-  minimap2/align                                   # 3. alignment (sr, map-ont, map-hifi)
+  minimap2/align                                   # 3. alignment (SE Illumina sr, map-ont, map-hifi)
+  bowtie2/build bowtie2/align                      # 3. alignment (paired-end Illumina)
   samtools/fastq                                   # 3. split mapped / unmapped
   diamond/makedb diamond/blastx                    # 4. DIAMOND (blastx vs reference proteins)
   kraken2/kraken2 krakentools/extractkrakenreads   # 5. Kraken2 removal

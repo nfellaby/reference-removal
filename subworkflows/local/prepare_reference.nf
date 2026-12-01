@@ -32,8 +32,10 @@ workflow PREPARE_REFERENCE {
     // Combined reference FASTA (value channel), or empty if only prebuilt indexes were supplied
     //
     ch_fasta = channel.empty()
-    def needs_fasta = ('deacon' in tools && !params.deacon_index) || ('minimap2' in tools && !params.minimap2_index)
-    if (needs_fasta) {
+    // bowtie2 (paired-end Illumina in the minimap2 step) also builds from the FASTA
+    def needs_fasta = ('deacon' in tools && !params.deacon_index) ||
+        ('minimap2' in tools && (!params.minimap2_index || !params.bowtie2_index))
+    if (needs_fasta && params.reference) {
         def fastas = params.reference.toString().tokenize(',')
             .collectMany { pattern -> files(pattern.trim(), checkIfExists: true) }
             .sort { f -> f.name }

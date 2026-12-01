@@ -6,6 +6,7 @@ This page lists the reference data each step needs to remove **human** reads, ho
 |---|---|---|---|---|
 | `deacon` | Prebuilt `panhuman-1` minimizer index | Deacon project | 3.3 GB | `--deacon_index` |
 | `minimap2` | Human genome FASTA (T2T-CHM13v2.0, or GRCh38) | T2T consortium / NCBI | ~0.9 GB gzipped | `--reference` (or `--minimap2_index`) |
+| `minimap2` (paired-end Illumina) | bowtie2 index of the same genome | build, or Hostile | ~4 GB | `--bowtie2_index` |
 | `diamond` | Human reference proteome (protein FASTA) | UniProt `UP000005640` | ~25 MB gzipped | `--diamond_proteins` (or `--diamond_db`) |
 | `kraken2` | Kraken2 PlusPF database (includes human) | Ben Langmead's index collection | ~77 GB unpacked | `--kraken2_db` |
 | `kraken2` | Human NCBI taxid | NCBI Taxonomy | – | `--reference_taxids 9606` |
@@ -66,6 +67,25 @@ minimap2 -x map-ont -d chm13v2.0.map-ont.mmi chm13v2.0.fa.gz   # ONT-only runs
 ```
 
 For a mixed run, leave `--minimap2_index` unset and give `--reference`.
+
+## minimap2 step, paired-end Illumina: bowtie2 index
+
+Paired-end Illumina samples are aligned with bowtie2 instead of minimap2. Without `--bowtie2_index`, the pipeline builds a bowtie2 index from `--reference`, which for a human genome takes a few hours and is redone in every new work directory. Build or download one once instead.
+
+Build it from CHM13 (a few hours, about 16 GB of RAM):
+
+```bash
+mkdir chm13v2.0_bowtie2
+bowtie2-build --threads 16 chm13v2.0.fa.gz chm13v2.0_bowtie2/chm13v2.0
+```
+
+Or use [Hostile](https://github.com/bede/hostile)'s prebuilt T2T-CHM13 + HLA index, which can also be masked against bacterial and viral genomes so fewer microbial reads are removed (see the index table in the Hostile README):
+
+```bash
+hostile index fetch --name human-t2t-hla --bowtie2      # cached under ~/.local/share/hostile/
+```
+
+Copy the folder that holds the `*.bt2` files next to your other references and pass it with `--bowtie2_index refs/human/chm13v2.0_bowtie2`.
 
 ## diamond: human proteins
 
@@ -134,6 +154,7 @@ nextflow run main.nf -profile docker -c human.config \
     --reference_name   human \
     --deacon_index     refs/human/panhuman-1.k31w15.idx \
     --reference        refs/human/chm13v2.0.fa.gz \
+    --bowtie2_index    refs/human/chm13v2.0_bowtie2 \
     --diamond_db       refs/human/human_proteome.dmnd \
     --diamond_args     '--evalue 1e-5 --max-target-seqs 1 --id 90' \
     --kraken2_db       refs/human/k2_pluspf \
