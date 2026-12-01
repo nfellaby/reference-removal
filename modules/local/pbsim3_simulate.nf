@@ -6,7 +6,7 @@
     length:  depth = n_reads x --length-mean / reference length. The read count is
     therefore approximate.
 
-    Error/quality models: a bare model name in the args (e.g. --errhmm ERRHMM-ONT-HQ.model)
+    Error/quality models: a bare model name in the args (e.g. --qshmm QSHMM-ONT-HQ.model)
     is looked up in the data/ folder installed with PBSIM3; a path is used as given.
 
     PacBio: PBSIM3 simulates single-pass reads here (--pass-num 1). True HiFi needs multi-pass

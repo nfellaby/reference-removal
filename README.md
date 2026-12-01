@@ -482,9 +482,11 @@ The `qc` row shows only the in/out counts: fastp is not a reference-removal step
 | `--validation_spike_reads` | `10000` | Synthetic reads per sample (read pairs for paired-end Illumina; approximate for long reads). |
 | `--validation_read_length` | `150` | Synthetic Illumina read length. |
 | `--validation_wgsim_args` | `-e 0.002 -r 0.001 -R 0.15 -d 300 -s 50` | Extra wgsim arguments: base error rate, mutation rate, indel fraction, insert size and its SD. |
-| `--validation_pbsim_ont_args` | `--method errhmm --errhmm ERRHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000` | PBSIM3 arguments for ONT. A bare model name is taken from PBSIM3's bundled `data/` folder; a path is used as given. |
-| `--validation_pbsim_pacbio_args` | `--method errhmm --errhmm ERRHMM-SEQUEL.model --accuracy-mean 0.99 --length-mean 10000 --length-sd 3000` | PBSIM3 arguments for PacBio. |
+| `--validation_pbsim_ont_args` | `--method qshmm --qshmm QSHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000` | PBSIM3 arguments for ONT. A bare model name is taken from PBSIM3's bundled `data/` folder; a path is used as given. |
+| `--validation_pbsim_pacbio_args` | `--method qshmm --qshmm QSHMM-RSII.model --accuracy-mean 0.99 --length-mean 10000 --length-sd 3000` | PBSIM3 arguments for PacBio. |
 | `--validation_seed` | `42` | Random seed for both simulators. |
+
+Use PBSIM3's quality-score models (`--method qshmm`), not its error models (`--method errhmm`). Reads simulated with `errhmm` have every quality score set to `!` (Q0), so fastp's `--qualified_quality_phred 10` filter removes all of them before any removal step runs. The same applies to long-read test data simulated outside the pipeline: simulate it with `qshmm`, or run it with `--skip_qc`.
 
 ## Profiles and configuration
 

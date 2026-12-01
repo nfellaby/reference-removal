@@ -252,12 +252,12 @@
                 },
                 "validation_pbsim_ont_args": {
                     "type": "string",
-                    "default": "--method errhmm --errhmm ERRHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000",
+                    "default": "--method qshmm --qshmm QSHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000",
                     "description": "PBSIM3 arguments for ONT samples; a bare model name is taken from PBSIM3's data folder"
                 },
                 "validation_pbsim_pacbio_args": {
                     "type": "string",
-                    "default": "--method errhmm --errhmm ERRHMM-SEQUEL.model --accuracy-mean 0.99 --length-mean 10000 --length-sd 3000",
+                    "default": "--method qshmm --qshmm QSHMM-RSII.model --accuracy-mean 0.99 --length-mean 10000 --length-sd 3000",
                     "description": "PBSIM3 arguments for PacBio samples; a bare model name is taken from PBSIM3's data folder"
                 },
                 "validation_seed": {
