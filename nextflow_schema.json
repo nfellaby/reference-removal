@@ -250,22 +250,6 @@
                     "default": "-e 0.002 -r 0.001 -R 0.15 -d 300 -s 50",
                     "description": "Extra wgsim arguments for Illumina samples (error rate, mutation rate, insert size)"
                 },
-                "validation_simulator": {
-                    "type": "string",
-                    "default": "pbsim3",
-                    "enum": ["pbsim3", "badread"],
-                    "description": "Long-read (ONT and PacBio) simulator for validation"
-                },
-                "validation_badread_ont_args": {
-                    "type": "string",
-                    "default": "--quantity 10x --error_model nanopore2023 --qscore_model nanopore2023 --identity 95,99,2.5 --length 5000,3000",
-                    "description": "Badread arguments for ONT samples (with --validation_simulator badread)"
-                },
-                "validation_badread_pacbio_args": {
-                    "type": "string",
-                    "default": "--quantity 10x --error_model pacbio2021 --qscore_model pacbio2021 --identity 30,3 --length 10000,3000",
-                    "description": "Badread arguments for PacBio samples (with --validation_simulator badread)"
-                },
                 "validation_pbsim_ont_args": {
                     "type": "string",
                     "default": "--method errhmm --errhmm ERRHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000",
