@@ -6,7 +6,7 @@
     Measures how well the chosen --tools remove the reference, on the user's own samples:
 
     reference FASTA ─> simulate reads ─┐   illumina: WGSIM (nf-core), SE uses read 1 only
-                       per sample      │   ont / pacbio: PBSIM3 (local)
+                       per sample      │   ont / pacbio: PBSIM3 or Badread (local, --validation_simulator)
     sample (background) ───────────────┴─> VALIDATION_SPIKE (synthetic names get SYNREF_)
         ─> REFERENCE_REMOVAL (QC + the chosen steps, exactly as a normal run)
         ─> VALIDATION_COUNT  synthetic vs background reads at every stage
@@ -21,6 +21,7 @@
 include { FIND_CONCATENATE as CONCAT_VALIDATION_REF } from '../modules/nf-core/find/concatenate/main'
 include { WGSIM                                     } from '../modules/nf-core/wgsim/main'
 include { PBSIM3_SIMULATE                           } from '../modules/local/pbsim3_simulate'
+include { BADREAD_SIMULATE                          } from '../modules/local/badread_simulate'
 include { VALIDATION_SPIKE                          } from '../modules/local/validation_spike'
 include { VALIDATION_COUNT                          } from '../modules/local/validation_count'
 include { VALIDATION_SUMMARY                        } from '../modules/local/validation_summary'
@@ -58,11 +59,17 @@ workflow VALIDATION {
         }
 
     WGSIM ( ch_sim_in.short_reads )
-    PBSIM3_SIMULATE ( ch_sim_in.long_reads, params.validation_spike_reads )
+    if (params.validation_simulator == 'badread') {
+        BADREAD_SIMULATE ( ch_sim_in.long_reads, params.validation_spike_reads )
+        ch_long_synthetic = BADREAD_SIMULATE.out.fastq
+    } else {
+        PBSIM3_SIMULATE ( ch_sim_in.long_reads, params.validation_spike_reads )
+        ch_long_synthetic = PBSIM3_SIMULATE.out.fastq
+    }
 
     ch_synthetic = WGSIM.out.fastq
         .map { meta, fq -> [ meta, [ fq ].flatten().sort { f -> f.name } ] }
-        .mix( PBSIM3_SIMULATE.out.fastq.map { meta, fq -> [ meta, [ fq ] ] } )
+        .mix( ch_long_synthetic.map { meta, fq -> [ meta, [ fq ] ] } )
 
     //
     // Spike into the background sample. The spiked sample keeps the background's metadata

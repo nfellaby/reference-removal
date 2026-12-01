@@ -63,6 +63,8 @@ Given the references will be in the refseq/argos downloads, need to filter out r
 4. Re-Run to see if any additional reads are annotated.
 
 ### 2.1 Generate Synthetic reads for viral datasets and references
+
+> **Note:** `--method errhmm` writes every base quality as `!` (Q0). The pipeline's fastp QC (`--qualified_quality_phred 10`) drops all of those reads, so rewrite the qualities before running reads simulated with the commands below (`zcat x.fq.gz | awk 'NR % 4 == 0 { gsub(/./, "5") } { print }' | gzip > x.q20.fq.gz`), or run with `--skip_qc`.
 Again, canabalised from Deacon pre-pub [paper](https://www.biorxiv.org/content/10.1101/2025.06.09.658732v1.full.pdf)
 1. Long Read
    - Model: ERRHMM-ONT-HQ
