@@ -508,14 +508,14 @@ process {
 
 ## Testing
 
-`conf/test.config` runs three tiny samples from `tests/data/` (paired-end Illumina, single-end Illumina, ONT) against `tests/data/tiny_ref.fasta`, with `--save_removed_reads`. Run it from the pipeline root, since the test samplesheet uses relative paths:
+`conf/test.config` runs three tiny samples from `tests/data/` (paired-end Illumina, single-end Illumina, ONT) against `tests/data/tiny_ref.fasta`, with `--save_removed_reads`. Run it from the pipeline root, since the test samplesheet uses relative paths, and give `--outdir` on the command line. The test files must also be visible to the tasks: if jobs run on other machines or in pods (an HPC scheduler, Kubernetes), clone the pipeline onto the shared filesystem the work directory is on, not into a home folder that only the login or notebook machine can see.
 
 ```bash
 # wiring only, no tools needed
-nextflow run main.nf -profile test -stub-run
+nextflow run main.nf -profile test -stub-run --outdir results_test
 
 # real tools
-nextflow run main.nf -profile test,docker
+nextflow run main.nf -profile test,docker --outdir results_test
 ```
 
 What has been checked so far (Nextflow 25.10.2):
