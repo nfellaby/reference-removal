@@ -60,7 +60,7 @@ Each sample is routed by the `platform` column of the samplesheet, so single-end
 | `deacon` | QC, Deacon | `--reference` or `--deacon_index` |
 | `minimap2` | QC, minimap2 | `--reference` or `--minimap2_index` |
 | `diamond` | QC, DIAMOND | `--diamond_db` or `--diamond_proteins` |
-| `kraken2` | QC, Kraken2 | `--kraken2_db` and `--reference_taxids` |
+| `kraken2` | QC, Kraken2 | `--kraken2_db` (or `--kraken2_server_host`) and `--reference_taxids` |
 | `deacon,minimap2,diamond,kraken2` | everything | all of the above |
 
 Rules:
@@ -276,7 +276,11 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 | Parameter | Default | Description |
 |---|---|---|
 | `--kraken2_db` | `null` | Kraken2 database directory or `.tar.gz` (normally PlusPF). Required when `--tools` includes `kraken2`. |
-| `--kraken2_confidence` | `0.0` | Kraken2 `--confidence` (0 to 1). |
+| `--kraken2_confidence` | `0.0` | Kraken2 `--confidence` (0 to 1). Not used with `--kraken2_server_host`. |
+| `--kraken2_server_host` | `null` | Classify through a [kraken2-server](https://github.com/epi2me-labs/kraken2-server) that is already running (as Scylla does), e.g. `localhost`, instead of loading `--kraken2_db`. |
+| `--kraken2_server_port` | `8080` | Port of that server. |
+
+**Using a running kraken2-server.** With `--kraken2_server_host`, each sample is sent to the server with `kraken2_client` (from the Scylla image), so the database is loaded once, by the server, rather than by every Kraken2 task; `--kraken2_db` is not needed. The server's database and settings apply. KrakenTools then removes reads on `--reference_taxids` exactly as with a local database. `kraken2_client` has no paired mode, so both mates are sent with tagged read names and joined again afterwards: a pair is removed if either mate is assigned to the reference. The server's report counts mates for paired-end samples, so the `kraken2_*` columns of the summary count reads, not pairs, there. The server must be reachable from wherever the tasks run (Singularity shares the host network; Docker runs the client with `--network host`).
 | `--reference_taxids` | `null` | NCBI taxids of the reference organism(s), space or comma separated, e.g. `'12242 10710'` (TMV, lambda). Children are included. **Required for `kraken2`**: reads assigned to these taxa are removed. |
 | `--residual_reference_threshold` | `0.0` | A sample is flagged when the reference fraction of the reads *entering* Kraken2 (what the earlier steps missed) is above this. `0.0` flags any. |
 

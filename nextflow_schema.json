@@ -206,6 +206,15 @@
                     "format": "path",
                     "exists": true
                 },
+                "kraken2_server_host": {
+                    "type": "string",
+                    "description": "Host of a running kraken2-server (nanoporetech, as used by Scylla) to classify with instead of --kraken2_db, e.g. 'localhost'"
+                },
+                "kraken2_server_port": {
+                    "type": "integer",
+                    "default": 8080,
+                    "description": "Port of the kraken2-server given with --kraken2_server_host"
+                },
                 "kraken2_confidence": {
                     "type": "number",
                     "description": "Kraken2 --confidence",
