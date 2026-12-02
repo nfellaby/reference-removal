@@ -6,7 +6,7 @@
     --tools picks the removal steps (any of deacon, minimap2, diamond, kraken2). Selected
     steps always run in this order:
 
-    samplesheet ─> READ_QC ─> [deacon] ─> [minimap2] ─> [diamond] ─> [kraken2] ─> clean reads
+    samplesheet ─> READ_QC ─> the --tools steps, in the order listed ─> clean reads
                    fastp      ╰──────────────── REFERENCE_DEPLETE ─────────────╯
 
     SEQKIT_STATS counts reads at every stage (raw, qc, then each selected step), and
@@ -58,8 +58,7 @@ workflow REFERENCE_REMOVAL {
     //
     // Read counts at every stage: raw, qc (unless --skip_qc), then each selected removal step
     //
-    def removal_steps = [ 'deacon', 'minimap2', 'diamond', 'kraken2' ]   // run order, set in REFERENCE_DEPLETE
-    def stages = [ 'raw' ] + ( params.skip_qc ? [] : [ 'qc' ] ) + removal_steps.findAll { s -> s in tools }
+    def stages = [ 'raw' ] + ( params.skip_qc ? [] : [ 'qc' ] ) + tools   // removal steps in the order they ran (--tools order)
 
     ch_stage_reads = ch_samplesheet.map { meta, reads -> [ meta, 'raw', reads ] }
         .mix( params.skip_qc ? channel.empty() : READ_QC.out.reads.map { meta, reads -> [ meta, 'qc', reads ] } )

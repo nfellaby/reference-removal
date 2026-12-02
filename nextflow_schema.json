@@ -50,7 +50,7 @@
                     "type": "string",
                     "default": "deacon,minimap2",
                     "description": "Removal steps to run, comma-separated: any of deacon, minimap2, diamond, kraken2",
-                    "help_text": "Steps always run in the order deacon -> minimap2 -> diamond -> kraken2, whatever order you list them in. kraken2 removes reads assigned to --reference_taxids (children included).",
+                    "help_text": "Steps run in the order you list them, each at most once (e.g. deacon,diamond,kraken2,minimap2 aligns last). kraken2 removes reads assigned to --reference_taxids (children included).",
                     "pattern": "^\\s*(deacon|minimap2|diamond|kraken2)\\s*(,\\s*(deacon|minimap2|diamond|kraken2)\\s*)*$"
                 }
             }

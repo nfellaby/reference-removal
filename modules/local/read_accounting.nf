@@ -25,7 +25,7 @@ process READ_ACCOUNTING {
     task.ext.when == null || task.ext.when
 
     script:
-    // stages and stats are in the same (pipeline) order: raw, qc, deacon, minimap2, diamond, kraken2
+    // stages and stats are in the same (pipeline) order: raw, qc, deacon, diamond, kraken2, minimap2
     def stage_args = [ stages, [ stats ].flatten() ].transpose().collect { s, f -> "${s}=${f}" }.join(' ')
     def kraken = kraken2_report ? "--kraken2-report ${kraken2_report}" : ''
     def taxids = reference_taxids ? "--reference-taxids '${reference_taxids}'" : ''
