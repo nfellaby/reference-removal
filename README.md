@@ -254,6 +254,7 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 | `--deacon_window` | `15` | Minimizer window used to build the index. |
 | `--deacon_abs_threshold` | `2` | Minimum number of minimizer hits to call a read reference. |
 | `--deacon_rel_threshold` | `0.01` | Minimum fraction of a read's minimizers that must hit. |
+| `--deacon_args` | – | Extra `deacon filter` options, added after the thresholds, e.g. `'--prefix-length 1000 --complexity-threshold 0.5'`. Also used for the removed-reads record. Set the thresholds with the two parameters above, not here (Deacon rejects an option given twice), and leave out `--deplete`, output and thread options, which the pipeline sets. |
 
 ### minimap2
 
