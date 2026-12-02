@@ -1,6 +1,7 @@
 /*
     Count synthetic (SYNREF_ prefix) and background reads in one stage's FASTQ files, and
-    list the synthetic read headers (they carry the simulated position on the reference).
+    list the synthetic read headers (they carry the simulated position on the reference),
+    and write every read id at this stage (for the accuracy-stratified metrics).
 */
 process VALIDATION_COUNT {
     tag "${meta.id}:${meta.stage}"
@@ -16,6 +17,7 @@ process VALIDATION_COUNT {
 
     output:
     tuple val(meta), path("${meta.id}.${meta.stage}.origin_counts.tsv"), path("${meta.id}.${meta.stage}.synthetic_names.txt"), emit: counts
+    tuple val(meta), path("${meta.id}.${meta.stage}.read_ids.txt.gz"),                                                       emit: ids
 
     when:
     task.ext.when == null || task.ext.when
@@ -32,6 +34,7 @@ process VALIDATION_COUNT {
     total=\$(wc -l < names.txt)
 
     printf 'stage\\tsynthetic\\tbackground\\n${meta.stage}\\t%s\\t%s\\n' "\$synthetic" "\$(( total - synthetic ))" > ${prefix}.origin_counts.tsv
+    cut -d ' ' -f 1 names.txt | gzip -1 > ${prefix}.read_ids.txt.gz
     rm names.txt
     """
 
@@ -40,5 +43,6 @@ process VALIDATION_COUNT {
     """
     printf 'stage\\tsynthetic\\tbackground\\n${meta.stage}\\t0\\t0\\n' > ${prefix}.origin_counts.tsv
     touch ${prefix}.synthetic_names.txt
+    echo '' | gzip > ${prefix}.read_ids.txt.gz
     """
 }

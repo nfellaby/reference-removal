@@ -451,8 +451,11 @@ Choosing samples and inputs:
 ```
 <outdir>/validation/
 ├── validation_metrics.tsv                       all samples, one row per step (see below)
+├── validation_by_accuracy.tsv                   per step and read-accuracy bin (see "Performance by read accuracy")
+├── validation_group_quality.tsv                 read accuracy and length of the TP / FN / FP / TN reads, per step
 ├── <sample>/<sample>_spiked.missed_synthetic_reads.txt   synthetic reads that survived every step (FN)
-└── synthetic_reads/<platform>/                  the simulated reads, one set per platform (+ PBSIM3 .maf.gz alignments)
+└── synthetic_reads/<platform>/                  the simulated reads, one set per platform (+ PBSIM3 .maf.gz alignments);
+                                                 with --validation_accuracy_sweep also one folder per level, <platform>_acc<level>/
 ```
 
 The normal outputs (`clean_reads/`, `summary/removal_summary.tsv`, ...) are also written, for the `<sample>_spiked` samples.
@@ -478,6 +481,19 @@ The `qc` row shows only the in/out counts: fastp is not a reference-removal step
 
 `missed_synthetic_reads.txt` lists the surviving synthetic read names. For Illumina these encode where the read was simulated from (`<contig>_<start>_<end>_...`); for PBSIM3 reads, look the names up in the PBSIM3 `.maf.gz` file; Badread headers carry the contig, strand and start-end position.
 
+### Performance by read accuracy
+
+To answer "at this sequencing accuracy, removal performs at this level", every read entering removal gets two accuracy scores, both on the Phred scale (Q10 = 90%, Q20 = 99%, Q30 = 99.9%):
+
+- **Observed** (`measure = observed_q`): from the read's base qualities, as the mean error probability. Every read has one, so TP, FN, FP and TN can all be binned. This is the accuracy you would see, and filter on, in real data. PBSIM3 `errhmm` reads have flat qualities (rewritten to `--validation_errhmm_quality`), so they all fall in one observed bin; use the true identity for them.
+- **True identity** (`measure = true_q`): from the simulator, for synthetic reads only (so TP and FN): Badread's `read_identity` header field, wgsim's sequencing-error count in the read name, or the PBSIM3 `.maf.gz` alignment. Reused reads (`--validation_synthetic_*`) keep it for Badread and wgsim, not PBSIM3.
+
+`validation_by_accuracy.tsv` has one row per sample, step (in run order, then `overall`), measure and bin (`--validation_accuracy_bins`, default `0,10,15,20,25,30`), with `accuracy_range`, the TP/FN/FP/TN counts, `sensitivity`, `specificity`, `precision` and `false_positive_rate`. FP, TN and the rates that need them are `NA` for `true_q`. As in `validation_metrics.tsv`, each step is scored on the reads that reach it, and the first step listed in `--tools` is scored on all reads.
+
+`validation_group_quality.tsv` gives, per sample, step and group (TP, FN, FP, TN), the read count and the 25th, 50th and 75th percentiles of observed Q, true Q and read length, for example to see whether the reference reads a step misses are the low-accuracy ones.
+
+A single simulation clusters reads around one accuracy. To fill every bin, sweep it: `--validation_accuracy_sweep '0.85,0.90,0.95,0.98,0.99'` simulates once per level and spikes them all in, splitting `--validation_spike_reads` evenly. Each level sets wgsim's base error rate (`-e`), PBSIM3's `--accuracy-mean` or Badread's `--identity mean,mean+3,1.5`, on top of the usual simulator arguments. A `--depth` (PBSIM3) or `--quantity` (Badread) in those arguments applies to every level, so lower it when sweeping.
+
 ### Validation parameters
 
 | Parameter | Default | Description |
@@ -495,6 +511,8 @@ The `qc` row shows only the in/out counts: fastp is not a reference-removal step
 | `--validation_synthetic_illumina` | – | Pre-made synthetic Illumina reads, `'R1,R2'`, spiked in instead of simulating. |
 | `--validation_synthetic_ont` | – | Pre-made synthetic ONT FASTQ, spiked in instead of simulating. |
 | `--validation_synthetic_pacbio` | – | Pre-made synthetic PacBio FASTQ, spiked in instead of simulating. |
+| `--validation_accuracy_sweep` | – | Accuracies to simulate at, e.g. `'0.85,0.90,0.95,0.98,0.99'`, so every accuracy bin gets reads. |
+| `--validation_accuracy_bins` | `0,10,15,20,25,30` | Phred bin edges for `validation_by_accuracy.tsv`. |
 | `--validation_seed` | `42` | Random seed for all simulators. |
 
 PBSIM3's error models (`--method errhmm`) write every base quality as `!` (Q0), so fastp's `--qualified_quality_phred 10` filter would remove every synthetic long read before any removal step runs. Validation therefore gives errhmm reads a fixed quality (`--validation_errhmm_quality`, Q20 by default) on every base. The simulated errors are unchanged; only the quality line is rewritten. With `--method qshmm` the simulated qualities are kept as they are.

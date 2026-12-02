@@ -299,6 +299,16 @@
                     "exists": true,
                     "description": "Pre-made synthetic PacBio FASTQ to spike in instead of simulating"
                 },
+                "validation_accuracy_sweep": {
+                    "type": "string",
+                    "pattern": "^\\s*0?\\.[0-9]+(\\s*,\\s*0?\\.[0-9]+)*\\s*$",
+                    "description": "Simulate synthetic reads at each of these accuracies (e.g. '0.85,0.90,0.95,0.98,0.99'), splitting --validation_spike_reads evenly, so every accuracy bin is filled"
+                },
+                "validation_accuracy_bins": {
+                    "type": "string",
+                    "default": "0,10,15,20,25,30",
+                    "description": "Phred-scale bin edges for validation_by_accuracy.tsv (Q10 = 90%, Q20 = 99%, Q30 = 99.9% accuracy)"
+                },
                 "validation_seed": {
                     "type": "integer",
                     "default": 42,

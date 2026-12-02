@@ -27,6 +27,8 @@ include { BADREAD_SIMULATE                          } from '../modules/local/bad
 include { VALIDATION_SPIKE                          } from '../modules/local/validation_spike'
 include { VALIDATION_COUNT                          } from '../modules/local/validation_count'
 include { VALIDATION_SUMMARY                        } from '../modules/local/validation_summary'
+include { VALIDATION_ACCURACY                       } from '../modules/local/validation_accuracy'
+include { FIND_CONCATENATE as CONCAT_SWEEP_READS    } from '../modules/nf-core/find/concatenate/main'
 include { REFERENCE_REMOVAL                         } from './reference_removal'
 
 workflow VALIDATION {
@@ -90,30 +92,66 @@ workflow VALIDATION {
     // Illumina is always simulated as pairs; single-end samples use read 1 (VALIDATION_SPIKE).
     // meta.id is the platform, so the reads are published to validation/synthetic_reads/<platform>/.
     //
+    // --validation_accuracy_sweep (e.g. '0.85,0.90,0.95,0.98,0.99') simulates once per accuracy
+    // level instead, splitting --validation_spike_reads evenly, so every accuracy bin of
+    // validation_by_accuracy.tsv gets reads. The levels are then combined per platform.
+    //
+    def levels = params.validation_accuracy_sweep
+        ? params.validation_accuracy_sweep.toString().tokenize(', ').collect { v -> v as BigDecimal }
+        : [ null ]
+    def n_per_level = Math.max(1, (params.validation_spike_reads as int).intdiv(levels.size()))
+
     ch_sim_in = ch_samples.simulated
         .map { meta, _reads -> meta.platform }
         .unique()
         .combine( ch_ref )
-        .map { platform, ref ->
-            [ [ id: platform, platform: platform, long_read: platform in [ 'ont', 'pacbio' ], single_end: false ], ref ]
+        .flatMap { platform, ref ->
+            levels.collect { acc ->
+                [ [ id: acc == null ? platform : "${platform}_acc${acc}", platform: platform, accuracy: acc, n_reads: n_per_level,
+                    long_read: platform in [ 'ont', 'pacbio' ], single_end: false ], ref ]
+            }
         }
         .branch { meta, _ref ->
             short_reads: !meta.long_read
             long_reads:  true
         }
 
+    ch_maf = channel.empty()   // PBSIM3 alignments, for the true identity of its reads
+
     WGSIM ( ch_sim_in.short_reads )
     if (params.validation_simulator == 'badread') {
-        BADREAD_SIMULATE ( ch_sim_in.long_reads, params.validation_spike_reads )
+        BADREAD_SIMULATE ( ch_sim_in.long_reads, n_per_level )
         ch_long_synthetic = BADREAD_SIMULATE.out.fastq
     } else {
-        PBSIM3_SIMULATE ( ch_sim_in.long_reads, params.validation_spike_reads )
+        PBSIM3_SIMULATE ( ch_sim_in.long_reads, n_per_level )
         ch_long_synthetic = PBSIM3_SIMULATE.out.fastq
+        ch_maf            = ch_maf.mix( PBSIM3_SIMULATE.out.maf )
     }
 
-    ch_by_platform = WGSIM.out.fastq
+    // [ platform, [ R1, R2 ] | [ reads ] ] per accuracy level
+    ch_level_reads = WGSIM.out.fastq
         .map { meta, fq -> [ meta.platform, [ fq ].flatten().sort { f -> f.name } ] }
         .mix( ch_long_synthetic.map { meta, fq -> [ meta.platform, [ fq ] ] } )
+
+    if (levels.size() > 1) {
+        // One file per platform (and mate): the levels' reads concatenated
+        ch_concat_in = ch_level_reads
+            .groupTuple( size: levels.size() )
+            .flatMap { platform, per_level ->
+                def n_files = per_level[0].size()
+                (0..<n_files).collect { i ->
+                    [ [ id: platform, platform: platform, mate: n_files > 1 ? i + 1 : null,
+                        gz: per_level[0][i].name.endsWith('.gz') ], per_level.collect { fqs -> fqs[i] } ]
+                }
+            }
+        CONCAT_SWEEP_READS ( ch_concat_in )
+        ch_by_platform = CONCAT_SWEEP_READS.out.file_out
+            .map { meta, f -> [ meta.platform, f ] }
+            .groupTuple()
+            .map { platform, fs -> [ platform, fs.sort { f -> f.name } ] }
+    } else {
+        ch_by_platform = ch_level_reads
+    }
 
     ch_synthetic = ch_samples.simulated
         .map { meta, _reads -> [ meta.platform, meta ] }
@@ -170,6 +208,56 @@ workflow VALIDATION {
             sort: true,
             storeDir: "${params.outdir}/validation"
         )
+
+
+    //
+    // Metrics by read accuracy: the reads entering removal (with their qualities and headers),
+    // the read ids left after each step, and PBSIM3 alignments for true identity
+    //
+    def entry_stage = params.skip_qc ? 'raw' : 'qc'
+
+    ch_ids = VALIDATION_COUNT.out.ids
+        .map { meta, ids -> [ meta.id, meta.stage, ids ] }
+        .groupTuple( size: stages.size() )
+        .map { id, stage_names, files ->
+            def by_stage = [ stage_names, files ].transpose().collectEntries { s, f -> [ (s): f ] }
+            def run = stages.subList( stages.indexOf(entry_stage), stages.size() )
+            [ id, run, run.collect { s -> by_stage[s] } ]
+        }
+
+    ch_entry = REFERENCE_REMOVAL.out.stage_reads
+        .filter { _meta, stage, _reads -> stage == entry_stage }
+        .map { meta, _stage, reads -> [ meta.id, reads ] }
+
+    // [ platform, [ maf.gz, ... ] ] for every platform in the run (empty list without PBSIM3)
+    ch_maf_by_platform = ch_samplesheet
+        .map { meta, _reads -> [ meta.platform, [] ] }
+        .unique()
+        .mix( ch_maf.map { meta, f -> [ meta.platform, [ f ] ] } )
+        .groupTuple()
+        .map { platform, fs -> [ platform, fs.flatten() ] }
+
+    ch_accuracy_in = ch_spiked
+        .map { meta, _reads -> [ meta.id, meta ] }
+        .join( ch_entry )
+        .join( ch_ids )
+        .map { _id, meta, entry, run, ids -> [ meta.platform, meta, entry, run, ids ] }
+        .combine( ch_maf_by_platform, by: 0 )
+        .map { _platform, meta, entry, run, ids, mafs ->
+            // pre-made reads carry no PBSIM3 alignments
+            [ meta, entry, run, ids, ( meta.platform in given ) ? [] : mafs ]
+        }
+
+    VALIDATION_ACCURACY ( ch_accuracy_in, tools.join(','), params.validation_accuracy_bins )
+
+    VALIDATION_ACCURACY.out.tsv
+        .map { _meta, tsv -> tsv }
+        .collectFile( name: 'validation_by_accuracy.tsv', keepHeader: true, skip: 1, sort: true,
+                      storeDir: "${params.outdir}/validation" )
+    VALIDATION_ACCURACY.out.group_quality
+        .map { _meta, tsv -> tsv }
+        .collectFile( name: 'validation_group_quality.tsv', keepHeader: true, skip: 1, sort: true,
+                      storeDir: "${params.outdir}/validation" )
 
     emit:
     metrics = VALIDATION_SUMMARY.out.tsv
