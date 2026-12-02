@@ -86,8 +86,8 @@ def validateInputParameters() {
     if (params.validate && ('diamond' in tools || 'kraken2' in tools)) {
         log.info("Validation: synthetic reads come from --reference. Make sure --diamond_proteins/--diamond_db and --reference_taxids describe the same organism, or diamond/kraken2 will look like they miss reads.")
     }
-    if ('kraken2' in tools && !params.kraken2_db) {
-        error("kraken2 requires --kraken2_db (e.g. the PlusPF database, directory or .tar.gz).")
+    if ('kraken2' in tools && !params.kraken2_db && !params.kraken2_server_host) {
+        error("kraken2 requires --kraken2_db (e.g. the PlusPF database, directory or .tar.gz), or a running kraken2-server given with --kraken2_server_host (and --kraken2_server_port).")
     }
     if ('kraken2' in tools && !params.reference_taxids) {
         error("kraken2 removes reads assigned to --reference_taxids, so it needs them (e.g. --reference_taxids '12242 10710'; children are included).")

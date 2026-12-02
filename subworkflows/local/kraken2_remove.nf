@@ -1,7 +1,9 @@
 /*
     Kraken2 removal step (default DB: PlusPF).
 
-    Kraken2 classifies every read; KrakenTools then splits the reads on --reference_taxids
+    Kraken2 classifies every read, either locally against --kraken2_db (KRAKEN2_KRAKEN2), or
+    through a kraken2-server that is already running, at --kraken2_server_host and
+    --kraken2_server_port (KRAKEN2_CLIENT). KrakenTools then splits the reads on --reference_taxids
     (children included):
 
         KRAKENTOOLS_KEPT     --exclude  -> every read NOT assigned to the reference taxa,
@@ -18,6 +20,7 @@
 
 include { UNTAR as UNTAR_KRAKEN2_DB                                 } from '../../modules/nf-core/untar/main'
 include { KRAKEN2_KRAKEN2                                           } from '../../modules/nf-core/kraken2/kraken2/main'
+include { KRAKEN2_CLIENT                                            } from '../../modules/local/kraken2_client'
 include { KRAKENTOOLS_EXTRACTKRAKENREADS as KRAKENTOOLS_KEPT        } from '../../modules/nf-core/krakentools/extractkrakenreads/main'
 include { KRAKENTOOLS_EXTRACTKRAKENREADS as KRAKENTOOLS_REMOVED     } from '../../modules/nf-core/krakentools/extractkrakenreads/main'
 
@@ -27,23 +30,31 @@ workflow KRAKEN2_REMOVE {
     ch_reads   // channel: [ val(meta), [ reads ] ]
 
     main:
-    def db = file(params.kraken2_db, checkIfExists: true)
-    if (db.name.endsWith('.tar.gz') || db.name.endsWith('.tgz')) {
-        UNTAR_KRAKEN2_DB ( channel.of([ [ id: 'kraken2_db' ], db ]) )
-        ch_db = UNTAR_KRAKEN2_DB.out.untar.map { _meta, dir -> dir }.first()
-    } else {
-        ch_db = channel.value(db)
-    }
-
     def taxids = params.reference_taxids.toString().tokenize(', ').join(' ')
 
-    // reads, db, save_output_fastqs, save_reads_assignment (per-read assignments drive the split)
-    KRAKEN2_KRAKEN2 ( ch_reads, ch_db, false, true )
+    if (params.kraken2_server_host) {
+        // Classify through the running kraken2-server: no database is loaded here
+        KRAKEN2_CLIENT ( ch_reads, params.kraken2_server_host, params.kraken2_server_port, taxids )
+        ch_assignments = KRAKEN2_CLIENT.out.classified_reads_assignment
+        ch_k2_report   = KRAKEN2_CLIENT.out.report
+    } else {
+        def db = file(params.kraken2_db, checkIfExists: true)
+        if (db.name.endsWith('.tar.gz') || db.name.endsWith('.tgz')) {
+            UNTAR_KRAKEN2_DB ( channel.of([ [ id: 'kraken2_db' ], db ]) )
+            ch_db = UNTAR_KRAKEN2_DB.out.untar.map { _meta, dir -> dir }.first()
+        } else {
+            ch_db = channel.value(db)
+        }
+        // reads, db, save_output_fastqs, save_reads_assignment (per-read assignments drive the split)
+        KRAKEN2_KRAKEN2 ( ch_reads, ch_db, false, true )
+        ch_assignments = KRAKEN2_KRAKEN2.out.classified_reads_assignment
+        ch_k2_report   = KRAKEN2_KRAKEN2.out.report
+    }
 
     // Join on meta so the assignments, reads and report always belong to the same sample
-    ch_extract_in = KRAKEN2_KRAKEN2.out.classified_reads_assignment
+    ch_extract_in = ch_assignments
         .join( ch_reads )
-        .join( KRAKEN2_KRAKEN2.out.report )
+        .join( ch_k2_report )
 
     ch_asg    = ch_extract_in.map { meta, asg, _fq, _rep -> [ meta, asg ] }
     ch_fq     = ch_extract_in.map { meta, _asg, fq, _rep -> [ meta, meta.single_end ? fq[0] : fq ] }
@@ -62,6 +73,6 @@ workflow KRAKEN2_REMOVE {
     emit:
     clean_reads = ch_clean                                        // [ meta, [ fastq ] ]  reads not assigned to the reference taxa
     removed     = ch_removed                                      // [ meta, [ fastq ] ]  optional
-    report      = KRAKEN2_KRAKEN2.out.report                      // [ meta, report.txt ]
-    multiqc     = KRAKEN2_KRAKEN2.out.report.map { _meta, r -> r }
+    report      = ch_k2_report                                    // [ meta, report.txt ]
+    multiqc     = ch_k2_report.map { _meta, r -> r }
 }

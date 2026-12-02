@@ -40,9 +40,14 @@ def kraken_reference_hits(path, taxids):
     with open(path) as fh:
         for line in fh:
             parts = line.rstrip("\n").split("\t")
-            if len(parts) < 6:
+            if len(parts) not in (6, 8):  # 8 with --report-minimizer-data
                 continue
-            clade_reads, taxid, name = int(parts[1]), parts[4].strip(), parts[5].strip()
+            try:
+                clade_reads = int(parts[1])
+            except ValueError:
+                continue  # header line
+            # taxid and name are always the last two columns
+            taxid, name = parts[-2].strip(), parts[-1].strip()
             if taxid in ("0", "1"):  # unclassified + root -> total fragments
                 total += clade_reads
             if taxid in taxids and clade_reads > 0:
