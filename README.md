@@ -453,7 +453,9 @@ Choosing samples and inputs:
 ├── validation_metrics.tsv                       all samples, one row per step (see below)
 ├── validation_by_accuracy.tsv                   per step and read-accuracy bin (see "Performance by read accuracy")
 ├── validation_group_quality.tsv                 read accuracy and length of the TP / FN / FP / TN reads, per step
-├── multiqc/                                     accuracy curves: sensitivity and false-positive rate vs read accuracy
+├── validation_fp_fn_comparison.tsv              false negatives vs true positives, false positives vs true negatives
+├── validation_distributions.tsv                 length, observed Q and true Q histograms of each group, per step
+├── multiqc/                                     accuracy curves, plus the false negative / false positive report
 ├── <sample>/<sample>_spiked.missed_synthetic_reads.txt   synthetic reads that survived every step (FN)
 └── synthetic_reads/<platform>/                  the simulated reads, one set per platform (+ PBSIM3 .maf.gz alignments);
                                                  with --validation_accuracy_sweep also one folder per level, <platform>_acc<level>/
@@ -493,7 +495,16 @@ To answer "at this sequencing accuracy, removal performs at this level", every r
 
 `validation_group_quality.tsv` gives, per sample, step and group (TP, FN, FP, TN), the read count and the 25th, 50th and 75th percentiles of observed Q, true Q and read length, for example to see whether the reference reads a step misses are the low-accuracy ones.
 
-`validation/multiqc/` plots these as line graphs, one line per sample and step (plus `overall`): sensitivity against observed accuracy, false-positive rate against observed accuracy, and sensitivity against true identity. Each point is the middle of a bin; bins with fewer than `--validation_plot_min_reads` reads (default 10) are left out. Skipped with `--skip_multiqc`.
+`validation_fp_fn_comparison.tsv` sets the errors against the correct calls, per sample and step: `FN_vs_TP` (reference reads the step missed against those it removed) and `FP_vs_TN` (sample reads it removed against those it kept), for each measure (`length`, `observed_q`, `true_q`). Each row has both read counts, both medians, `median_difference` (error minus correct) and `ks_d`, the two-sample Kolmogorov-Smirnov distance: near 0 the errors look like the correct calls, near 1 they are a different population, such as all short or all low-quality reads.
+
+`validation_distributions.tsv` holds the histograms behind it: per sample, step, group and measure, the reads and share of the group's reads in each bin. Q bins are 1 Q wide; length bins are log-spaced, 20 per tenfold (each about 12% wide).
+
+`validation/multiqc/` has two parts, one view per sample and step (plus `overall`):
+
+- **Accuracy curves:** sensitivity against observed accuracy, false-positive rate against observed accuracy, and sensitivity against true identity. Each point is the middle of a bin; bins with fewer than `--validation_plot_min_reads` reads (default 10) are left out.
+- **False negatives and false positives:** a table of the FN and FP counts and rates, with their median true Q, observed Q and length next to the TP and TN, and the Kolmogorov-Smirnov D for each; then the read length, observed Q and true Q distributions of TP, FN, FP and TN as overlaid lines (share of each group's reads), so you can see whether, say, the missed reference reads are the short or low-quality ones. Groups with fewer than `--validation_plot_min_reads` reads are left out.
+
+Skipped with `--skip_multiqc`.
 
 A single simulation clusters reads around one accuracy. To fill every bin, sweep it: `--validation_accuracy_sweep '0.85,0.90,0.95,0.98,0.99'` simulates once per level and spikes them all in, splitting `--validation_spike_reads` evenly. Each level sets wgsim's base error rate (`-e`), PBSIM3's `--accuracy-mean` or Badread's `--identity mean,mean+3,1.5`, on top of the usual simulator arguments. A `--depth` (PBSIM3) or `--quantity` (Badread) in those arguments applies to every level, so lower it when sweeping.
 
@@ -516,7 +527,7 @@ A single simulation clusters reads around one accuracy. To fill every bin, sweep
 | `--validation_synthetic_pacbio` | – | Pre-made synthetic PacBio FASTQ, spiked in instead of simulating. |
 | `--validation_accuracy_sweep` | – | Accuracies to simulate at, e.g. `'0.85,0.90,0.95,0.98,0.99'`, so every accuracy bin gets reads. |
 | `--validation_accuracy_bins` | `0,10,15,20,25,30` | Phred bin edges for `validation_by_accuracy.tsv`. |
-| `--validation_plot_min_reads` | `10` | Accuracy plots leave out bins with fewer reads than this. |
+| `--validation_plot_min_reads` | `10` | Accuracy plots leave out bins, and distribution plots leave out groups, with fewer reads than this. |
 | `--validation_seed` | `42` | Random seed for all simulators. |
 
 PBSIM3's error models (`--method errhmm`) write every base quality as `!` (Q0), so fastp's `--qualified_quality_phred 10` filter would remove every synthetic long read before any removal step runs. Validation therefore gives errhmm reads a fixed quality (`--validation_errhmm_quality`, Q20 by default) on every base. The simulated errors are unchanged; only the quality line is rewritten. With `--method qshmm` the simulated qualities are kept as they are.

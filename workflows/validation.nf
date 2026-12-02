@@ -257,21 +257,32 @@ workflow VALIDATION {
         .collectFile( name: 'validation_by_accuracy.tsv', keepHeader: true, skip: 1, sort: true,
                       storeDir: "${params.outdir}/validation" )
 
+    VALIDATION_ACCURACY.out.group_quality
+        .map { _meta, tsv -> tsv }
+        .collectFile( name: 'validation_group_quality.tsv', keepHeader: true, skip: 1, sort: true,
+                      storeDir: "${params.outdir}/validation" )
+
+    ch_comparison = VALIDATION_ACCURACY.out.comparison
+        .map { _meta, tsv -> tsv }
+        .collectFile( name: 'validation_fp_fn_comparison.tsv', keepHeader: true, skip: 1, sort: true,
+                      storeDir: "${params.outdir}/validation" )
+
+    ch_distributions = VALIDATION_ACCURACY.out.distributions
+        .map { _meta, tsv -> tsv }
+        .collectFile( name: 'validation_distributions.tsv', keepHeader: true, skip: 1, sort: true,
+                      storeDir: "${params.outdir}/validation" )
+
     //
-    // MultiQC report of the accuracy curves: validation/multiqc/
+    // MultiQC report: accuracy curves, then the false negatives / false positives: validation/multiqc/
     //
     if (!params.skip_multiqc) {
-        VALIDATION_ACCURACY_MQC ( ch_by_accuracy )
+        VALIDATION_ACCURACY_MQC ( ch_by_accuracy, ch_comparison, ch_distributions )
         MULTIQC_VALIDATION (
             VALIDATION_ACCURACY_MQC.out.mqc
                 .collect()
                 .map { files -> [ [ id: 'validation_multiqc' ], files, [], [], [], [] ] }
         )
     }
-    VALIDATION_ACCURACY.out.group_quality
-        .map { _meta, tsv -> tsv }
-        .collectFile( name: 'validation_group_quality.tsv', keepHeader: true, skip: 1, sort: true,
-                      storeDir: "${params.outdir}/validation" )
 
     emit:
     metrics = VALIDATION_SUMMARY.out.tsv

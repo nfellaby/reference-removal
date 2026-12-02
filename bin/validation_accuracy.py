@@ -25,6 +25,14 @@ Outputs
   --output         one row per step x measure x bin (plus 'overall', all steps together)
   --group-quality  per step and group (TP/FN/FP/TN): read count, observed Q and length
                    quartiles, true identity quartiles (synthetic groups)
+  --distributions  per step, group and measure (length, observed_q, true_q): a histogram,
+                   reads and share of the group's reads per bin. Q bins are 1 Q wide; length
+                   bins are log-spaced, 20 per tenfold (each about 12% wide)
+  --comparison     per step: false negatives against true positives (the reference reads a
+                   step missed against those it removed) and false positives against true
+                   negatives (the sample reads it removed against those it kept), for each
+                   measure: read counts, medians, the difference of the medians and the
+                   two-sample Kolmogorov-Smirnov distance D (0 = same distribution, 1 = no overlap)
 """
 
 import argparse
@@ -170,6 +178,42 @@ def acc_range(label):
     return "NA"
 
 
+def hist_bin(measure, value):
+    """(start, end) of the histogram bin holding value."""
+    if measure == "length":
+        if value < 1:
+            return (0, 1)
+        k = math.floor(math.log10(value) * LEN_BINS_PER_DECADE + 1e-9)
+        return tuple(round(10 ** (x / LEN_BINS_PER_DECADE)) for x in (k, k + 1))
+    k = math.floor(value)
+    return (k, k + 1)
+
+
+LEN_BINS_PER_DECADE = 20
+
+
+def ks_distance(a, b):
+    """Two-sample Kolmogorov-Smirnov D: largest gap between the two empirical CDFs."""
+    a, b = sorted(a), sorted(b)
+    na, nb = len(a), len(b)
+    if not na or not nb:
+        return None
+    i = j = 0
+    d = 0.0
+    while i < na and j < nb:
+        x = a[i] if a[i] <= b[j] else b[j]
+        while i < na and a[i] == x:
+            i += 1
+        while j < nb and b[j] == x:
+            j += 1
+        d = max(d, abs(i / na - j / nb))
+    return round(d, 4)
+
+
+def median(values):
+    return quartiles(values)[1]
+
+
 def ratio(a, b):
     return round(a / b, 6) if b else None
 
@@ -196,6 +240,16 @@ GQ_COLUMNS = [
     "true_q_p25", "true_q_median", "true_q_p75",
     "length_p25", "length_median", "length_p75",
 ]
+DIST_COLUMNS = [
+    "sample", "platform", "layout", "tools", "step", "group", "measure",
+    "bin_start", "bin_end", "reads", "fraction",
+]
+CMP_COLUMNS = [
+    "sample", "platform", "layout", "tools", "step", "comparison", "measure",
+    "reads_error", "reads_correct", "median_error", "median_correct", "median_difference", "ks_d",
+]
+# measure -> index in a read tuple
+MEASURES = (("length", 4), ("observed_q", 2), ("true_q", 3))
 
 
 def main(argv=None):
@@ -211,6 +265,8 @@ def main(argv=None):
     p.add_argument("--bins", default="0,10,15,20,25,30", help="Phred bin edges")
     p.add_argument("-o", "--output", required=True)
     p.add_argument("--group-quality", required=True)
+    p.add_argument("--distributions", required=True)
+    p.add_argument("--comparison", required=True)
     a = p.parse_args(argv)
 
     edges = sorted(float(x) for x in a.bins.split(","))
@@ -229,7 +285,7 @@ def main(argv=None):
     present = {s: read_names(path) for s, path in stages}
 
     base = {"sample": a.sample, "platform": a.platform, "layout": a.layout, "tools": a.tools}
-    rows, gq_rows = [], []
+    rows, gq_rows, dist_rows, cmp_rows = [], [], [], []
     order = bin_order(edges)
 
     def score(step, before, after):
@@ -266,12 +322,35 @@ def main(argv=None):
                             "observed_q_p25": oq[0], "observed_q_median": oq[1], "observed_q_p75": oq[2],
                             "true_q_p25": tq[0], "true_q_median": tq[1], "true_q_p75": tq[2],
                             "length_p25": ln[0], "length_median": ln[1], "length_p75": ln[2]})
+        for measure, idx in MEASURES:
+            for g, rs in groups.items():
+                values = [r[idx] for r in rs if r[idx] is not None]
+                hist = {}
+                for v in values:
+                    b = hist_bin(measure, v)
+                    hist[b] = hist.get(b, 0) + 1
+                for (lo, hi), n in sorted(hist.items()):
+                    dist_rows.append({**base, "step": step, "group": g, "measure": measure,
+                                      "bin_start": lo, "bin_end": hi, "reads": n,
+                                      "fraction": round(n / len(values), 6)})
+            for comparison, err, ok in (("FN_vs_TP", "FN", "TP"), ("FP_vs_TN", "FP", "TN")):
+                ve = [r[idx] for r in groups[err] if r[idx] is not None]
+                vo = [r[idx] for r in groups[ok] if r[idx] is not None]
+                if not ve and not vo:
+                    continue
+                me, mo = median(ve), median(vo)
+                cmp_rows.append({**base, "step": step, "comparison": comparison, "measure": measure,
+                                 "reads_error": len(ve), "reads_correct": len(vo),
+                                 "median_error": me, "median_correct": mo,
+                                 "median_difference": round(me - mo, 3) if me is not None and mo is not None else None,
+                                 "ks_d": ks_distance(ve, vo)})
 
     for (before, _), (step, _) in zip(stages, stages[1:]):
         score(step, before, step)
     score("overall", stages[0][0], stages[-1][0])
 
-    for path, cols, data in ((a.output, COLUMNS, rows), (a.group_quality, GQ_COLUMNS, gq_rows)):
+    for path, cols, data in ((a.output, COLUMNS, rows), (a.group_quality, GQ_COLUMNS, gq_rows),
+                             (a.distributions, DIST_COLUMNS, dist_rows), (a.comparison, CMP_COLUMNS, cmp_rows)):
         with open(path, "w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=cols, delimiter="\t")
             w.writeheader()

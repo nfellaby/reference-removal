@@ -313,7 +313,7 @@
                     "type": "integer",
                     "default": 10,
                     "minimum": 1,
-                    "description": "Accuracy plots in validation/multiqc leave out bins with fewer reads than this"
+                    "description": "validation/multiqc leaves out accuracy-curve bins, and distribution-plot groups, with fewer reads than this"
                 },
                 "validation_seed": {
                     "type": "integer",

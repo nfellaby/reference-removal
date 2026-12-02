@@ -2,7 +2,8 @@
     Validation metrics stratified by read accuracy (bin/validation_accuracy.py): for each
     removal step, in the order it ran, TP/FN/FP/TN per accuracy bin, by observed accuracy
     (mean base quality, every read) and by true identity (from the simulator, synthetic
-    reads only), plus quality and length quartiles for each group.
+    reads only), plus quality and length quartiles for each group, their histograms, and
+    the false negatives / false positives compared with the true positives / true negatives.
 */
 process VALIDATION_ACCURACY {
     tag "$meta.id"
@@ -21,6 +22,8 @@ process VALIDATION_ACCURACY {
     output:
     tuple val(meta), path("${meta.id}.validation_by_accuracy.tsv"), emit: tsv
     tuple val(meta), path("${meta.id}.validation_group_quality.tsv"), emit: group_quality
+    tuple val(meta), path("${meta.id}.validation_distributions.tsv"), emit: distributions
+    tuple val(meta), path("${meta.id}.validation_fp_fn_comparison.tsv"), emit: comparison
 
     when:
     task.ext.when == null || task.ext.when
@@ -40,12 +43,16 @@ process VALIDATION_ACCURACY {
         ${maf_args} \\
         --bins '${bins}' \\
         -o ${meta.id}.validation_by_accuracy.tsv \\
-        --group-quality ${meta.id}.validation_group_quality.tsv
+        --group-quality ${meta.id}.validation_group_quality.tsv \\
+        --distributions ${meta.id}.validation_distributions.tsv \\
+        --comparison ${meta.id}.validation_fp_fn_comparison.tsv
     """
 
     stub:
     """
     printf 'sample\\n${meta.background}\\n' > ${meta.id}.validation_by_accuracy.tsv
     printf 'sample\\n${meta.background}\\n' > ${meta.id}.validation_group_quality.tsv
+    printf 'sample\\n${meta.background}\\n' > ${meta.id}.validation_distributions.tsv
+    printf 'sample\\n${meta.background}\\n' > ${meta.id}.validation_fp_fn_comparison.tsv
     """
 }
