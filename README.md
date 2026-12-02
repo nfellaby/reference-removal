@@ -254,6 +254,7 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 | `--deacon_window` | `15` | Minimizer window used to build the index. |
 | `--deacon_abs_threshold` | `2` | Minimum number of minimizer hits to call a read reference. |
 | `--deacon_rel_threshold` | `0.01` | Minimum fraction of a read's minimizers that must hit. |
+| `--deacon_args` | – | Extra `deacon filter` options, added after the thresholds, e.g. `'--prefix-length 1000 --complexity-threshold 0.5'`. Also used for the removed-reads record. Set the thresholds with the two parameters above, not here (Deacon rejects an option given twice), and leave out `--deplete`, output and thread options, which the pipeline sets. |
 
 ### minimap2
 
@@ -275,7 +276,11 @@ All parameters are defined in `nextflow.config` and validated against `nextflow_
 | Parameter | Default | Description |
 |---|---|---|
 | `--kraken2_db` | `null` | Kraken2 database directory or `.tar.gz` (normally PlusPF). Required when `--tools` includes `kraken2`. |
-| `--kraken2_confidence` | `0.0` | Kraken2 `--confidence` (0 to 1). |
+| `--kraken2_confidence` | `0.0` | Kraken2 `--confidence` (0 to 1). Not used with `--kraken2_server_host`. |
+| `--kraken2_server_host` | `null` | Classify through a [kraken2-server](https://github.com/epi2me-labs/kraken2-server) that is already running (as Scylla does), e.g. `localhost`, instead of loading `--kraken2_db`. |
+| `--kraken2_server_port` | `8080` | Port of that server. |
+
+**Using a running kraken2-server.** With `--kraken2_server_host`, each sample is sent to the server with `kraken2_client` (from the Scylla image), so the database is loaded once, by the server, rather than by every Kraken2 task; `--kraken2_db` is not needed. The server's database and settings apply. KrakenTools then removes reads on `--reference_taxids` exactly as with a local database. `kraken2_client` has no paired mode, so both mates are sent with tagged read names and joined again afterwards: a pair is removed if either mate is assigned to the reference. The server's report counts mates for paired-end samples, so the `kraken2_*` columns of the summary count reads, not pairs, there. The server must be reachable from wherever the tasks run (Singularity shares the host network; Docker runs the client with `--network host`).
 | `--reference_taxids` | `null` | NCBI taxids of the reference organism(s), space or comma separated, e.g. `'12242 10710'` (TMV, lambda). Children are included. **Required for `kraken2`**: reads assigned to these taxa are removed. |
 | `--residual_reference_threshold` | `0.0` | A sample is flagged when the reference fraction of the reads *entering* Kraken2 (what the earlier steps missed) is above this. `0.0` flags any. |
 
@@ -414,7 +419,9 @@ Missing values are written as `NA`.
 
 1. **Simulates reads from `--reference`** that match the sample's platform and layout:
    - Illumina: [wgsim](https://github.com/lh3/wgsim) (nf-core `wgsim`), `--validation_spike_reads` read pairs of `--validation_read_length` bp. Single-end samples use read 1 only.
-   - ONT and PacBio: [PBSIM3](https://github.com/yukiteruono/pbsim3) (local module, same container as v2), with the error model and accuracy set by `--validation_pbsim_ont_args` / `--validation_pbsim_pacbio_args`. PBSIM3 takes a depth rather than a read count, so the pipeline sets the depth to give about `--validation_spike_reads` reads.
+   - ONT and PacBio: [PBSIM3](https://github.com/yukiteruono/pbsim3) (local module, same container as v2), with the error model and accuracy set by `--validation_pbsim_ont_args` / `--validation_pbsim_pacbio_args`. PBSIM3 takes a depth rather than a read count, so the pipeline sets the depth to give about `--validation_spike_reads` reads. A `--depth` in the args is used as given instead. The pipeline sets `--strategy wgs`, `--genome`, `--pass-num 1` and `--prefix` itself, so leave those out.
+   - ONT and PacBio with `--validation_simulator badread`: [Badread](https://github.com/rrwick/Badread) (local module) instead, set by `--validation_badread_ont_args` / `--validation_badread_pacbio_args`. These default to 5x coverage of the reference (`--quantity 5x`) rather than a read count. Badread writes realistic per-base qualities, so its reads need no quality rewrite. It is single-threaded and slow, so on a large reference such as a whole human genome, lower `--quantity` or give an absolute amount (for example `--quantity 50M`).
+   - Reusing reads: give pre-made synthetic reads with `--validation_synthetic_illumina 'R1.fastq.gz,R2.fastq.gz'`, `--validation_synthetic_ont reads.fastq.gz` or `--validation_synthetic_pacbio reads.fastq.gz`, and that platform's samples skip simulation. Single-end Illumina samples use R1 only. Reads are simulated once per platform and shared by every sample on that platform. Each run publishes them, untagged, to `validation/synthetic_reads/<platform>/` (`illumina.synthetic_R1.fastq`/`_R2.fastq`, `ont.synthetic.fastq.gz`, `pacbio.synthetic.fastq.gz`), so those files can be passed straight back in. Platforms without pre-made reads are still simulated from `--reference`, and if every platform in the samplesheet has pre-made reads, `--reference` is only needed by the removal steps themselves. Give R1 and R2 file names that sort in that order (`_R1`/`_R2`, `_1`/`_2`), and different file names.
 2. **Spikes them into the sample.** Synthetic read names get the prefix `SYNREF_`; that is how they are told apart later. The spiked sample is named `<sample>_spiked`.
 3. **Runs the normal pipeline** on the spiked sample: QC, then the steps in `--tools`, with exactly the same settings as a real run.
 4. **Counts synthetic and background reads after every stage**, and scores each step.
@@ -450,7 +457,7 @@ Choosing samples and inputs:
 <outdir>/validation/
 ├── validation_metrics.tsv                       all samples, one row per step (see below)
 ├── <sample>/<sample>_spiked.missed_synthetic_reads.txt   synthetic reads that survived every step (FN)
-└── synthetic_reads/<sample>/                    the simulated reads (+ PBSIM3 .maf.gz alignments)
+└── synthetic_reads/<platform>/                  the simulated reads, one set per platform (+ PBSIM3 .maf.gz alignments)
 ```
 
 The normal outputs (`clean_reads/`, `summary/removal_summary.tsv`, ...) are also written, for the `<sample>_spiked` samples.
@@ -484,9 +491,24 @@ The `qc` row shows only the in/out counts: fastp is not a reference-removal step
 | `--validation_spike_reads` | `10000` | Synthetic reads per sample (read pairs for paired-end Illumina; approximate for long reads). |
 | `--validation_read_length` | `150` | Synthetic Illumina read length. |
 | `--validation_wgsim_args` | `-e 0.002 -r 0.001 -R 0.15 -d 300 -s 50` | Extra wgsim arguments: base error rate, mutation rate, indel fraction, insert size and its SD. |
+| `--validation_simulator` | `pbsim3` | Long-read simulator for ONT and PacBio samples: `pbsim3` or `badread`. |
 | `--validation_pbsim_ont_args` | `--method errhmm --errhmm ERRHMM-ONT-HQ.model --accuracy-mean 0.98 --length-mean 5000 --length-sd 3000` | PBSIM3 arguments for ONT. A bare model name is taken from PBSIM3's bundled `data/` folder; a path is used as given. |
 | `--validation_pbsim_pacbio_args` | `--method errhmm --errhmm ERRHMM-SEQUEL.model --accuracy-mean 0.99 --length-mean 10000 --length-sd 3000` | PBSIM3 arguments for PacBio. |
-| `--validation_seed` | `42` | Random seed for both simulators. |
+| `--validation_badread_ont_args` | `--quantity 5x --error_model nanopore2023 --qscore_model nanopore2023 --identity 95,99,2.5 --length 5000,3000` | Badread arguments for ONT. Without `--quantity`, the pipeline simulates about `--validation_spike_reads` reads. |
+| `--validation_badread_pacbio_args` | `--quantity 5x --error_model pacbio2021 --qscore_model pacbio2021 --identity 30,3 --length 10000,3000` | Badread arguments for PacBio. |
+| `--validation_errhmm_quality` | `20` | Phred quality given to every base of PBSIM3 `errhmm` reads, which PBSIM3 writes as Q0. |
+| `--validation_synthetic_illumina` | – | Pre-made synthetic Illumina reads, `'R1,R2'`, spiked in instead of simulating. |
+| `--validation_synthetic_ont` | – | Pre-made synthetic ONT FASTQ, spiked in instead of simulating. |
+| `--validation_synthetic_pacbio` | – | Pre-made synthetic PacBio FASTQ, spiked in instead of simulating. |
+| `--validation_seed` | `42` | Random seed for all simulators. |
+
+PBSIM3's error models (`--method errhmm`) write every base quality as `!` (Q0), so fastp's `--qualified_quality_phred 10` filter would remove every synthetic long read before any removal step runs. Validation therefore gives errhmm reads a fixed quality (`--validation_errhmm_quality`, Q20 by default) on every base. The simulated errors are unchanged; only the quality line is rewritten. With `--method qshmm` the simulated qualities are kept as they are.
+
+Long-read test data simulated with errhmm outside the pipeline has the same problem. Rewrite its qualities first (Q20 here), or run it with `--skip_qc`:
+
+```bash
+zcat sim.fq.gz | awk 'NR % 4 == 0 { gsub(/./, "5") } { print }' | gzip > sim.q20.fq.gz
+```
 
 ## Profiles and configuration
 
