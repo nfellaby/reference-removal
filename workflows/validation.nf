@@ -28,6 +28,8 @@ include { VALIDATION_SPIKE                          } from '../modules/local/val
 include { VALIDATION_COUNT                          } from '../modules/local/validation_count'
 include { VALIDATION_SUMMARY                        } from '../modules/local/validation_summary'
 include { VALIDATION_ACCURACY                       } from '../modules/local/validation_accuracy'
+include { VALIDATION_ACCURACY_MQC                   } from '../modules/local/validation_accuracy_mqc'
+include { MULTIQC as MULTIQC_VALIDATION             } from '../modules/nf-core/multiqc/main'
 include { FIND_CONCATENATE as CONCAT_SWEEP_READS    } from '../modules/nf-core/find/concatenate/main'
 include { REFERENCE_REMOVAL                         } from './reference_removal'
 
@@ -250,10 +252,22 @@ workflow VALIDATION {
 
     VALIDATION_ACCURACY ( ch_accuracy_in, tools.join(','), params.validation_accuracy_bins )
 
-    VALIDATION_ACCURACY.out.tsv
+    ch_by_accuracy = VALIDATION_ACCURACY.out.tsv
         .map { _meta, tsv -> tsv }
         .collectFile( name: 'validation_by_accuracy.tsv', keepHeader: true, skip: 1, sort: true,
                       storeDir: "${params.outdir}/validation" )
+
+    //
+    // MultiQC report of the accuracy curves: validation/multiqc/
+    //
+    if (!params.skip_multiqc) {
+        VALIDATION_ACCURACY_MQC ( ch_by_accuracy )
+        MULTIQC_VALIDATION (
+            VALIDATION_ACCURACY_MQC.out.mqc
+                .collect()
+                .map { files -> [ [ id: 'validation_multiqc' ], files, [], [], [], [] ] }
+        )
+    }
     VALIDATION_ACCURACY.out.group_quality
         .map { _meta, tsv -> tsv }
         .collectFile( name: 'validation_group_quality.tsv', keepHeader: true, skip: 1, sort: true,
