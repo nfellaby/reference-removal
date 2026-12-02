@@ -1,27 +1,28 @@
 /*
     Reference removal, built from the steps the user picks with --tools.
 
-    Steps always run in this order, whatever order --tools lists them in. The sequence-
-    specific steps come first; Kraken2 runs last as a final taxonomic catch, so its report
-    shows any reference reads the earlier steps left behind:
+    Steps always run in this order, whatever order --tools lists them in:
+    deacon -> diamond -> kraken2 -> minimap2. minimap2 alignment runs last, as the final
+    check at the end of every analysis.
 
     deacon    Minimizer matching, fast and alignment-free.
               DEACON_FILTER (nf-core, deplete mode)   -> reads with reference minimizers removed
               DEACON_SEARCH (local, search mode)      -> optional record of what was removed
 
-    minimap2  Nucleotide alignment, for divergent reads that share too few minimizers.
-              MINIMAP2_ALIGN for every platform, preset from meta.platform:
-              illumina -x sr (pairs aligned as pairs), ont -x map-ont, pacbio -x map-hifi.
-              Output is name-sorted (samtools sort -n) so samtools fastq keeps mates together.
-              SAMTOOLS_FASTQ (unmapped) -> kept;  SAMTOOLS_FASTQ (mapped) -> optional removed record
-
     diamond   Translated search (blastx) against reference PROTEINS, for reads too divergent
-              at nucleotide level for either step above.
+              at nucleotide level.
               FIND_CONCATENATE (paired: R1 + R2 into one query) -> DIAMOND_BLASTX (nf-core)
               -> DIAMOND_REMOVE (local: drop every read with a hit, optional removed record)
 
     kraken2   Taxonomic classification (PlusPF by default). Reads Kraken2 assigns to
               --reference_taxids (children included) are removed; see kraken2_remove.nf.
+              Its report describes the reads entering it (after deacon and diamond).
+
+    minimap2  Nucleotide alignment, last: catches divergent reads the earlier steps missed.
+              MINIMAP2_ALIGN for every platform, preset from meta.platform:
+              illumina -x sr (pairs aligned as pairs), ont -x map-ont, pacbio -x map-hifi.
+              Output is name-sorted (samtools sort -n) so samtools fastq keeps mates together.
+              SAMTOOLS_FASTQ (unmapped) -> kept;  SAMTOOLS_FASTQ (mapped) -> optional removed record
 
     Paired-end rule for every step: a pair is removed if EITHER mate is assigned to the reference.
 
@@ -76,36 +77,6 @@ workflow REFERENCE_DEPLETE {
         }
     }
 
-    // ---------------------------------------------------------------- minimap2
-    if ('minimap2' in tools) {
-        // minimap2: reads, reference, bam_format, bam_index_extension, cigar_paf_format, cigar_bam
-        MINIMAP2_ALIGN (
-            ch_current.map { meta, reads -> [ meta, meta.single_end ? reads[0] : reads ] },
-            ch_minimap2_ref,
-            true,
-            '',
-            false,
-            false
-        )
-        ch_bam = MINIMAP2_ALIGN.out.bam
-
-        // Kept = unmapped (flags set in conf/modules.config per single/paired).
-        // samtools writes unflagged (single-end) reads to READ_OTHER (-0), paired mates to -1/-2.
-        SAMTOOLS_FASTQ_KEPT ( ch_bam, false )
-        ch_current = SAMTOOLS_FASTQ_KEPT.out.fastq.filter { meta, _f -> !meta.single_end }
-            .mix( SAMTOOLS_FASTQ_KEPT.out.other.filter { meta, _f -> meta.single_end } )
-            .map { meta, reads -> [ meta, [ reads ].flatten().sort { f -> f.name } ] }
-        ch_stage_reads = ch_stage_reads.mix( ch_current.map { meta, reads -> [ meta, 'minimap2', reads ] } )
-
-        if (params.save_removed_reads) {
-            SAMTOOLS_FASTQ_REMOVED ( ch_bam, false )
-            ch_removed = ch_removed.mix(
-                SAMTOOLS_FASTQ_REMOVED.out.fastq.filter { meta, _f -> !meta.single_end }
-                    .mix( SAMTOOLS_FASTQ_REMOVED.out.other.filter { meta, _f -> meta.single_end } )
-            )
-        }
-    }
-
     // ---------------------------------------------------------------- diamond
     if ('diamond' in tools) {
         // One query file per sample: paired mates are concatenated so a hit on either mate is found
@@ -139,6 +110,36 @@ workflow REFERENCE_DEPLETE {
         ch_removed     = ch_removed.mix( KRAKEN2_REMOVE.out.removed )
         ch_kraken2_rep = KRAKEN2_REMOVE.out.report
         ch_multiqc     = ch_multiqc.mix( KRAKEN2_REMOVE.out.multiqc )
+    }
+
+    // ---------------------------------------------------------------- minimap2
+    if ('minimap2' in tools) {
+        // minimap2: reads, reference, bam_format, bam_index_extension, cigar_paf_format, cigar_bam
+        MINIMAP2_ALIGN (
+            ch_current.map { meta, reads -> [ meta, meta.single_end ? reads[0] : reads ] },
+            ch_minimap2_ref,
+            true,
+            '',
+            false,
+            false
+        )
+        ch_bam = MINIMAP2_ALIGN.out.bam
+
+        // Kept = unmapped (flags set in conf/modules.config per single/paired).
+        // samtools writes unflagged (single-end) reads to READ_OTHER (-0), paired mates to -1/-2.
+        SAMTOOLS_FASTQ_KEPT ( ch_bam, false )
+        ch_current = SAMTOOLS_FASTQ_KEPT.out.fastq.filter { meta, _f -> !meta.single_end }
+            .mix( SAMTOOLS_FASTQ_KEPT.out.other.filter { meta, _f -> meta.single_end } )
+            .map { meta, reads -> [ meta, [ reads ].flatten().sort { f -> f.name } ] }
+        ch_stage_reads = ch_stage_reads.mix( ch_current.map { meta, reads -> [ meta, 'minimap2', reads ] } )
+
+        if (params.save_removed_reads) {
+            SAMTOOLS_FASTQ_REMOVED ( ch_bam, false )
+            ch_removed = ch_removed.mix(
+                SAMTOOLS_FASTQ_REMOVED.out.fastq.filter { meta, _f -> !meta.single_end }
+                    .mix( SAMTOOLS_FASTQ_REMOVED.out.other.filter { meta, _f -> meta.single_end } )
+            )
+        }
     }
 
     emit:

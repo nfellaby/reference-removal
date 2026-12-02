@@ -82,7 +82,7 @@ workflow VALIDATION {
     //
     // Synthetic vs background counts at every stage, then metrics per sample
     //
-    def removal_steps = [ 'deacon', 'minimap2', 'diamond', 'kraken2' ]
+    def removal_steps = [ 'deacon', 'diamond', 'kraken2', 'minimap2' ]
     def stages = [ 'raw' ] + ( params.skip_qc ? [] : [ 'qc' ] ) + removal_steps.findAll { s -> s in tools }
 
     VALIDATION_COUNT (

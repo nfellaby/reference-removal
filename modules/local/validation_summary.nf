@@ -24,7 +24,7 @@ process VALIDATION_SUMMARY {
     task.ext.when == null || task.ext.when
 
     script:
-    // stages and counts are in pipeline order: raw, qc, deacon, minimap2, diamond, kraken2
+    // stages and counts are in pipeline order: raw, qc, deacon, diamond, kraken2, minimap2
     def stage_args = [ stages, [ counts ].flatten() ].transpose().collect { s, f -> "${s}=${f}" }.join(' ')
     """
     validation_metrics.py \\

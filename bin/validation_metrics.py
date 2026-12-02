@@ -9,7 +9,7 @@ removed (positives); background reads come from the user's sample and should be 
 Inputs
   --stage-counts           STAGE=FILE pairs in pipeline order. Each FILE is a two-line TSV
                            (stage, synthetic, background) from VALIDATION_COUNT.
-                           Stages: raw, qc, deacon, minimap2, diamond, kraken2.
+                           Stages: raw, qc, deacon, diamond, kraken2, minimap2.
   --final-synthetic-names  synthetic read headers still present after the last step
                            (the false negatives), written out with --missed.
 
@@ -26,8 +26,8 @@ import argparse
 import csv
 import sys
 
-STAGES = ["raw", "qc", "deacon", "minimap2", "diamond", "kraken2"]
-REMOVAL_STEPS = ["deacon", "minimap2", "diamond", "kraken2"]
+STAGES = ["raw", "qc", "deacon", "diamond", "kraken2", "minimap2"]
+REMOVAL_STEPS = ["deacon", "diamond", "kraken2", "minimap2"]
 
 COLUMNS = [
     "sample", "platform", "layout", "tools", "step",
