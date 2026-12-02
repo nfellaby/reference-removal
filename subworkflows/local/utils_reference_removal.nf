@@ -71,6 +71,10 @@ def validateInputParameters() {
     if (!tools) {
         error("--tools must include at least one of: ${valid.join(', ')}.")
     }
+    def repeated = tools.findAll { t -> tools.count(t) > 1 }.unique()
+    if (repeated) {
+        error("--tools lists ${repeated.join(', ')} more than once. Each step runs once, in the order listed.")
+    }
     if ('deacon' in tools && !params.reference && !params.deacon_index) {
         error("deacon needs --reference (FASTA, comma-separated list, or glob) or --deacon_index.")
     }

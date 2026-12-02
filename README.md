@@ -41,12 +41,12 @@ samplesheet ─> QC ──────> [deacon] ──────────>
 every sample ──> seqkit stats after every stage + Kraken2 report ──> summary/removal_summary.tsv, MultiQC
 ```
 
-Steps in `[brackets]` run only when named in `--tools`. The removal steps are complementary:
+Steps in `[brackets]` run only when named in `--tools`, **in the order you list them** (shown here for `--tools deacon,diamond,kraken2,minimap2`). The removal steps are complementary:
 
-- **Deacon** matches minimizers, so it is fast and removes near-identical reference reads, but can miss divergent ones. It runs first, so its results are its performance on its own.
+- **Deacon** matches minimizers, so it is fast and removes near-identical reference reads, but can miss divergent ones.
 - **DIAMOND** searches the reads, translated in all six frames, against the reference's **proteins**. It catches reads too divergent at nucleotide level, such as other strains of a virus.
 - **Kraken2** classifies reads against a broad database (normally PlusPF) and removes any read assigned to the reference taxa (`--reference_taxids`, children included). Its report shows how many reference reads reached it, and the summary table flags samples where that is high.
-- **minimap2** aligns at nucleotide level and runs last, at the end of every analysis, as the final check for reference reads the earlier steps missed (including reads that share too few minimizers for Deacon to call them).
+- **minimap2** aligns at nucleotide level and catches reference reads that share too few minimizers for Deacon to call them. Listed last, it is the final check at the end of the analysis.
 
 Each sample is routed by the `platform` column of the samplesheet, so single-end Illumina and long reads are handled correctly in the same run.
 
@@ -61,14 +61,14 @@ Each sample is routed by the `platform` column of the samplesheet, so single-end
 | `minimap2` | QC, minimap2 | `--reference` or `--minimap2_index` |
 | `diamond` | QC, DIAMOND | `--diamond_db` or `--diamond_proteins` |
 | `kraken2` | QC, Kraken2 | `--kraken2_db` and `--reference_taxids` |
-| `deacon,diamond,kraken2,minimap2` | everything | all of the above |
+| `deacon,diamond,kraken2,minimap2` | everything, alignment last | all of the above |
 
 Rules:
 
-- Steps always run in the order **deacon → diamond → kraken2 → minimap2**, whatever order you list them in. Deacon runs first, so it is always measured on its own; minimap2 alignment runs last, at the end of every analysis.
+- Steps run **in the order you list them**, each at most once: `--tools deacon,diamond,kraken2,minimap2` aligns last, `--tools minimap2,deacon` aligns first. The default is `deacon,minimap2`. The first step listed is scored on all reads in validation, so it is measured on its own. Listing a step twice stops the run.
 - QC always runs, unless `--skip_qc` is set.
 - Only the indexes for the chosen steps are built, so `--tools diamond` needs no nucleotide `--reference`.
-- The final reads go to `clean_reads/<sample>/`, from whichever removal step ran last.
+- The final reads go to `clean_reads/<sample>/`, from the last step in `--tools`.
 - An unknown name, or a list with no steps, stops the run before anything starts.
 
 ## Pipeline steps
@@ -472,7 +472,7 @@ The normal outputs (`clean_reads/`, `summary/removal_summary.tsv`, ...) are also
 
 The `qc` row shows only the in/out counts: fastp is not a reference-removal step, so its losses are reported but left out of the confusion matrix. Each step is scored on the reads that reach it, so later steps are measured on the harder reads the earlier ones missed.
 
-**Deacon on its own.** Deacon always runs first, so its `deacon` row is scored on every read entering removal: it is Deacon's standalone sensitivity, specificity and false-positive rate, the same as a run with `--tools deacon`. The `overall` row is the combined result of all the selected steps, and the rows in between show what DIAMOND, Kraken2 and finally minimap2 add.
+**Each step in context; the first one on its own.** Steps are scored in the order they ran. The first step listed (for example `deacon` in `--tools deacon,...`) is scored on every read entering removal, so its row is its standalone sensitivity, specificity and false-positive rate, the same as a run with that tool alone. The `overall` row is the combined result of all the selected steps, and each row after the first shows what that step adds.
 
 `missed_synthetic_reads.txt` lists the surviving synthetic read names. For Illumina these encode where the read was simulated from (`<contig>_<start>_<end>_...`); for long reads, look the names up in the PBSIM3 `.maf.gz` file.
 

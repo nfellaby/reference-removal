@@ -82,8 +82,7 @@ workflow VALIDATION {
     //
     // Synthetic vs background counts at every stage, then metrics per sample
     //
-    def removal_steps = [ 'deacon', 'diamond', 'kraken2', 'minimap2' ]
-    def stages = [ 'raw' ] + ( params.skip_qc ? [] : [ 'qc' ] ) + removal_steps.findAll { s -> s in tools }
+    def stages = [ 'raw' ] + ( params.skip_qc ? [] : [ 'qc' ] ) + tools   // removal steps in the order they ran (--tools order)
 
     VALIDATION_COUNT (
         REFERENCE_REMOVAL.out.stage_reads.map { meta, stage, reads -> [ meta + [ stage: stage ], reads ] }
