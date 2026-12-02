@@ -145,6 +145,10 @@
                     "description": "Minimum minimizer hits to call a read reference",
                     "default": 2
                 },
+                "deacon_args": {
+                    "type": "string",
+                    "description": "Extra options passed to deacon filter (and to deacon search for --save_removed_reads), e.g. '--prefix-length 1000'"
+                },
                 "deacon_rel_threshold": {
                     "type": "number",
                     "description": "Minimum fraction of minimizers hit to call a read reference",
