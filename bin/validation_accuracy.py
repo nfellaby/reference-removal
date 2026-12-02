@@ -32,6 +32,8 @@ import csv
 import gzip
 import math
 import re
+import shutil
+import subprocess
 import sys
 
 REMOVAL_STEPS = ["deacon", "diamond", "kraken2", "minimap2"]
@@ -40,10 +42,17 @@ BADREAD_ID = re.compile(r"read_identity=([0-9.]+)%")
 WGSIM_NAME = re.compile(r"_(\d+):(\d+):(\d+)_(\d+):(\d+):(\d+)_[0-9a-f]+$")
 
 
-def opener(path):
+def opener(path, binary=False):
+    """Text (or bytes) lines of a plain or gzipped file; gzip is decompressed by a separate
+    `gzip -dc` process when available, which is several times faster than Python's gzip."""
     with open(path, "rb") as fh:
         magic = fh.read(2)
-    return gzip.open(path, "rt") if magic == b"\x1f\x8b" else open(path)
+    if magic != b"\x1f\x8b":
+        return open(path, "rb" if binary else "r")
+    if shutil.which("gzip"):
+        proc = subprocess.Popen(["gzip", "-dc", path], stdout=subprocess.PIPE, bufsize=1 << 20)
+        return proc.stdout if binary else open(proc.stdout.fileno(), "r", closefd=False)
+    return gzip.open(path, "rb" if binary else "rt")
 
 
 def base_name(name):
@@ -56,14 +65,13 @@ def phred_q(err):
     return 60.0 if err <= 1e-6 else -10 * math.log10(err)
 
 
-def observed_q(qual, cache={}):
-    total = 0.0
-    for c in qual:
-        p = cache.get(c)
-        if p is None:
-            p = cache[c] = 10 ** (-(ord(c) - 33) / 10)
-        total += p
-    return phred_q(total / len(qual)) if qual else None
+# error probability for each quality byte (Phred+33)
+ERR = [10 ** (-(i - 33) / 10) if i >= 33 else 1.0 for i in range(256)]
+
+
+def observed_q(qual):
+    """qual: bytes. Q of the mean error probability."""
+    return phred_q(sum(map(ERR.__getitem__, qual)) / len(qual)) if qual else None
 
 
 def read_maf(paths):
@@ -82,8 +90,12 @@ def read_maf(paths):
                     continue
                 read = f[6].upper()
                 cols = len(read)
-                match = sum(1 for a, b in zip(ref, read) if a == b and a != "-")
-                ident[f[1]] = match / cols if cols else None
+                if cols and cols == len(ref):
+                    # matching columns = zero bytes of ref XOR read (fast, C-level)
+                    x = (int.from_bytes(ref.encode(), "big") ^ int.from_bytes(read.encode(), "big")).to_bytes(cols, "big")
+                    ident[f[1]] = x.count(0) / cols
+                else:
+                    ident[f[1]] = None
                 ref = None
     return ident
 
@@ -108,20 +120,20 @@ def read_entry(files, maf):
     """Reads entering removal: [(key, synthetic, observed_q, true_q, length)]."""
     reads = []
     for mate, path in enumerate(files, start=1):
-        with opener(path) as fh:
+        with opener(path, binary=True) as fh:
             while True:
                 header = fh.readline()
                 if not header:
                     break
-                seq = fh.readline().rstrip("\n")
+                length = len(fh.readline().rstrip(b"\r\n"))
                 fh.readline()
-                qual = fh.readline().rstrip("\n")
-                header = header[1:].rstrip("\n")
+                qual = fh.readline().rstrip(b"\r\n")
+                syn = header.startswith(b"@" + SYN.encode())
+                header = header[1:].rstrip(b"\r\n").decode()
                 name = base_name(header)
-                syn = name.startswith(SYN)
-                tid = true_identity(header, len(seq), mate, maf) if syn else None
+                tid = true_identity(header, length, mate, maf) if syn else None
                 tq = phred_q(1 - tid) if tid is not None else None
-                reads.append(((name, mate), syn, observed_q(qual), tq, len(seq)))
+                reads.append(((name, mate), syn, observed_q(qual), tq, length))
     return reads
 
 
@@ -212,7 +224,8 @@ def main(argv=None):
         p.error("--stage-names needs the entry stage and at least one removal step")
 
     maf = read_maf(a.maf) if a.maf else {}
-    reads = read_entry(sorted(a.entry_reads), maf)
+    # bin labels worked out once per read, not once per step
+    reads = [r + (bin_label(r[2], edges), bin_label(r[3], edges)) for r in read_entry(sorted(a.entry_reads), maf)]
     present = {s: read_names(path) for s, path in stages}
 
     base = {"sample": a.sample, "platform": a.platform, "layout": a.layout, "tools": a.tools}
@@ -225,13 +238,13 @@ def main(argv=None):
         for r in entering:
             kept = r[0][0] in present[after]
             groups[("FN" if kept else "TP") if r[1] else ("TN" if kept else "FP")].append(r)
-        for measure, idx in (("observed_q", 2), ("true_q", 3)):
+        for measure, idx in (("observed_q", 5), ("true_q", 6)):
             counts = {}
             for g, rs in groups.items():
                 for r in rs:
                     if measure == "true_q" and not r[1]:
                         continue
-                    counts.setdefault(bin_label(r[idx], edges), dict.fromkeys(groups, 0))[g] += 1
+                    counts.setdefault(r[idx], dict.fromkeys(groups, 0))[g] += 1
             for b in order:
                 if b not in counts:
                     continue
